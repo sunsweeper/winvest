@@ -11,6 +11,7 @@ import Platforms from './Platforms';
 import TcTracker from './TcTracker';
 import { VaKpi, AcqKpi } from './TeamKpi';
 import WinFin from './WinFin';
+import Dispo from './Dispo';
 import { onTcTracker } from '@/lib/tc';
 
 export interface Me { id: string; name: string; role: 'admin' | 'user' }
@@ -156,6 +157,9 @@ export default function TrackerApp({ me }: { me: Me }) {
                  : <div className="empty">Loading deals…</div>
         ) : tab === 'tc' ? (
           loaded ? <TcTracker rows={rows} me={me} update={updateDeal} onOpen={id => setOpenId(id)} onNew={() => setOpenId(null)} onReorder={reorder} say={say} />
+                 : <div className="empty">Loading deals…</div>
+        ) : tab === 'dispo' ? (
+          loaded ? <Dispo rows={rows} me={me} update={updateDeal} onOpen={id => setOpenId(id)} say={say} />
                  : <div className="empty">Loading deals…</div>
         ) : tab === 'vendors' ? (
           <Vendors me={me} say={say} />

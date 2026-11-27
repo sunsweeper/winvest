@@ -113,7 +113,7 @@ export function ChecklistModal({ d, by, onClose, update, say }: { d: Deal; by: s
     </LgModal>
   );
 }
-export function ChecklistBody({ d, by, update, say }: { d: Deal; by: string; update: UpdateDeal; say: (m: string) => void }) {
+export function ChecklistBody({ d, by, update, say, owners }: { d: Deal; by: string; update: UpdateDeal; say: (m: string) => void; owners?: ('TC' | 'DISPO' | 'ACQ')[] }) {
   const today = new Date();
   const s = tcSummary(d, today);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -122,7 +122,7 @@ export function ChecklistBody({ d, by, update, say }: { d: Deal; by: string; upd
   const tick = (id: string, state: 'done' | 'na' | null) => update(d.id, x => setItemWithSteps(x, id, state, new Date().toISOString(), by));
   return (
     <>
-      {(['TC', 'DISPO', 'ACQ'] as const).map(o => {
+      {(owners || (['TC', 'DISPO', 'ACQ'] as const)).map(o => {
         const b = s.byOwner[o];
         return (
           <div key={o} className="tccl-group">
