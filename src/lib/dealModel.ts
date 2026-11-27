@@ -28,14 +28,20 @@ export type Deal = Record<string, unknown> & {
   next_task_owner_id?: string;
   cl?: { tc?: Record<string, { s?: string; at?: string; by?: string }>; sop?: boolean[]; sop_at?: string[]; steps?: Record<string, { at?: string }> };
   stage_history?: { stage: string; at: string; by?: string; from?: string; migrated?: boolean }[];
-  tc_notes?: { ts: string }[];
+  tc_notes?: { ts: string; text?: string; edited_at?: string }[];
   contact_log?: { at: string; kind?: string; note?: string; by?: string }[];
-  tc_history?: { at: string; to?: string }[];
+  tc_history?: { at: string; to?: string; from?: string; by?: string; reason?: string; issue?: string; missing?: string[] }[];
   dispo_history?: { at: string; to?: string }[];
   offers?: { at: string; edited_at?: string }[];
   showings?: { at: string; edited_at?: string }[];
   tc_status?: string;
   last_contact_at?: string;
+  title_issue_note?: string;
+  blocker?: string;
+  title_company?: string;
+  title_officer?: string;
+  occupancy?: string;
+  phone2?: string;
 };
 
 // ── Stages ────────────────────────────────────────────────────────

@@ -1,19 +1,26 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { ACTIVE_STAGES, type Deal } from '@/lib/dealModel';
 import DealDatabase from './DealDatabase';
 import DealPanel from './DealPanel';
 import AdminDialog from './AdminDialog';
+import Vendors from './Vendors';
+import Platforms from './Platforms';
+import TcTracker from './TcTracker';
+import { VaKpi, AcqKpi } from './TeamKpi';
+import { onTcTracker } from '@/lib/tc';
 
 export interface Me { id: string; name: string; role: 'admin' | 'user' }
 export interface DealRow { id: string; data: Deal; sort_order: number | null; updated_at: string }
 
 const TABS: [string, string][] = [
-  ['db', '📁 Deal Database'], ['tc', '📋 TC Tracker'], ['dispo', '🚚 Dispo'], ['vendors', '📞 Vendors'],
-  ['platforms', '🗂 Platforms'], ['va', '📞 VA KPI'], ['jracq', '🎯 Jr Acq KPI'], ['winfin', '🏛 WinFin'], ['kpi', '📊 KPI Dashboard'],
+  ['db', '📁 Deal Database'], ['tc', '📋 TC Tracker'], ['dispo', '🗺 Dispo'], ['vendors', '📞 Vendors'],
+  ['platforms', '🔐 Platforms'], ['va', '📞 VA KPI'], ['jracq', '🎯 Jr Acq KPI'], ['winfin', '🏦 WinFin'], ['kpi', '📊 KPI Dashboard'],
 ];
+/** Tabs only admins can open (the database enforces this too) */
+const ADMIN_TABS = new Set(['platforms', 'winfin', 'kpi']);
 
 export default function TrackerApp({ me }: { me: Me }) {
   const supabase = useMemo(() => createClient(), []);
@@ -27,6 +34,8 @@ export default function TrackerApp({ me }: { me: Me }) {
   const [toast, setToast] = useState('');
 
   const say = useCallback((m: string) => { setToast(m); setTimeout(() => setToast(''), 2600); }, []);
+  const rowsRef = useRef<DealRow[]>([]);
+  useEffect(() => { rowsRef.current = rows; }, [rows]);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('deals').select('id, data, sort_order, updated_at');
@@ -72,6 +81,18 @@ export default function TrackerApp({ me }: { me: Me }) {
     return null;
   }, [supabase, rows]);
 
+  /** Change one deal from a board or list: always starts from the latest copy, refuses if someone saved in between. */
+  const updateDeal = useCallback(async (id: string, fn: (d: Deal) => Deal, okMsg?: string) => {
+    const r = rowsRef.current.find(x => x.id === id);
+    if (!r) return 'Deal not found';
+    const next = fn(r.data);
+    if (next === r.data) return null;
+    const err = await saveDeal(next, { expectUpdatedAt: r.updated_at });
+    if (err) { say(err); return err; }
+    if (okMsg) say(okMsg);
+    return null;
+  }, [saveDeal, say]);
+
   const deleteDeal = useCallback(async (id: string) => {
     const { error } = await supabase.from('deals').delete().eq('id', id);
     if (error) return error.message;
@@ -94,6 +115,7 @@ export default function TrackerApp({ me }: { me: Me }) {
     router.refresh();
   }
 
+  const tcCount = rows.filter(r => onTcTracker(r.data)).length;
   const activeCount = rows.filter(r => ACTIVE_STAGES.includes(String(r.data.stage || ''))).length;
   const openRow = openId ? rows.find(r => r.id === openId) || null : null;
 
@@ -120,15 +142,28 @@ export default function TrackerApp({ me }: { me: Me }) {
         <div className="tabs-in wrap">
           {TABS.map(([k, l]) => (
             <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>
-              {l}{k === 'db' && <span className="n">{activeCount}</span>}
+              {l}{ADMIN_TABS.has(k) && <span className="lock"> 🔒</span>}{k === 'db' && <span className="n">{activeCount}</span>}{k === 'tc' && <span className="n">{tcCount}</span>}
             </button>
           ))}
         </div>
       </nav>
       <main className="wrap">
-        {tab === 'db' ? (
+        {ADMIN_TABS.has(tab) && me.role !== 'admin' ? (
+          <div className="placeholder"><h2>🔒 Admins only</h2>Ask an admin if you need this screen.</div>
+        ) : tab === 'db' ? (
           loaded ? <DealDatabase rows={rows} onOpen={id => setOpenId(id)} onNew={() => setOpenId(null)} onSave={saveDeal} onReorder={reorder} say={say} />
                  : <div className="empty">Loading deals…</div>
+        ) : tab === 'tc' ? (
+          loaded ? <TcTracker rows={rows} me={me} update={updateDeal} onOpen={id => setOpenId(id)} onNew={() => setOpenId(null)} onReorder={reorder} say={say} />
+                 : <div className="empty">Loading deals…</div>
+        ) : tab === 'vendors' ? (
+          <Vendors me={me} say={say} />
+        ) : tab === 'platforms' ? (
+          <Platforms say={say} />
+        ) : tab === 'va' ? (
+          <VaKpi rows={rows} me={me} onOpen={id => setOpenId(id)} onCreateDeal={d => saveDeal(d, { isNew: true })} say={say} />
+        ) : tab === 'jracq' ? (
+          <AcqKpi rows={rows} me={me} say={say} />
         ) : (
           <div className="placeholder">
             <h2>{TABS.find(t => t[0] === tab)?.[1].replace(/^\S+\s/, '')}</h2>
