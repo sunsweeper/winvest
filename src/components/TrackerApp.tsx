@@ -1,0 +1,154 @@
+'use client';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { createClient } from '@/lib/supabase/client';
+import { ACTIVE_STAGES, type Deal } from '@/lib/dealModel';
+import DealDatabase from './DealDatabase';
+import DealPanel from './DealPanel';
+import AdminDialog from './AdminDialog';
+
+export interface Me { id: string; name: string; role: 'admin' | 'user' }
+export interface DealRow { id: string; data: Deal; sort_order: number | null; updated_at: string }
+
+const TABS: [string, string][] = [
+  ['db', '📁 Deal Database'], ['tc', '📋 TC Tracker'], ['dispo', '🚚 Dispo'], ['vendors', '📞 Vendors'],
+  ['platforms', '🗂 Platforms'], ['va', '📞 VA KPI'], ['jracq', '🎯 Jr Acq KPI'], ['winfin', '🏛 WinFin'], ['kpi', '📊 KPI Dashboard'],
+];
+
+export default function TrackerApp({ me }: { me: Me }) {
+  const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
+  const [rows, setRows] = useState<DealRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [live, setLive] = useState(false);
+  const [tab, setTab] = useState('db');
+  const [openId, setOpenId] = useState<string | null | undefined>(undefined); // undefined = closed, null = new deal
+  const [admin, setAdmin] = useState(false);
+  const [toast, setToast] = useState('');
+
+  const say = useCallback((m: string) => { setToast(m); setTimeout(() => setToast(''), 2600); }, []);
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from('deals').select('id, data, sort_order, updated_at');
+    if (error) { say(`Couldn't load deals: ${error.message}`); return; }
+    setRows((data || []) as DealRow[]);
+    setLoaded(true);
+  }, [supabase, say]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Live updates: changes made by anyone show up for everyone without a Sync button
+  useEffect(() => {
+    const ch = supabase
+      .channel('deals-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'deals' }, payload => {
+        if (payload.eventType === 'DELETE') {
+          const id = (payload.old as { id: string }).id;
+          setRows(r => r.filter(x => x.id !== id));
+        } else {
+          const n = payload.new as DealRow;
+          setRows(r => (r.some(x => x.id === n.id) ? r.map(x => (x.id === n.id ? n : x)) : [...r, n]));
+        }
+      })
+      .subscribe(status => setLive(status === 'SUBSCRIBED'));
+    return () => { supabase.removeChannel(ch); };
+  }, [supabase]);
+
+  /** Save one deal. Refuses if someone else saved it since it was opened. */
+  const saveDeal = useCallback(async (deal: Deal, opts: { isNew?: boolean; expectUpdatedAt?: string } = {}) => {
+    if (opts.isNew) {
+      const minOrder = Math.min(0, ...rows.map(r => r.sort_order ?? 0));
+      const { data, error } = await supabase.from('deals').insert({ id: deal.id, data: deal, sort_order: minOrder - 1 }).select('id, data, sort_order, updated_at').single();
+      if (error) return error.message;
+      setRows(r => [...r.filter(x => x.id !== data.id), data as DealRow]);
+      return null;
+    }
+    let q = supabase.from('deals').update({ data: deal }).eq('id', deal.id);
+    if (opts.expectUpdatedAt) q = q.eq('updated_at', opts.expectUpdatedAt);
+    const { data, error } = await q.select('id, data, sort_order, updated_at');
+    if (error) return error.message;
+    if (!data || !data.length) return 'Someone else changed this deal while you had it open. Close it and open it again to see their changes.';
+    setRows(r => r.map(x => (x.id === deal.id ? (data[0] as DealRow) : x)));
+    return null;
+  }, [supabase, rows]);
+
+  const deleteDeal = useCallback(async (id: string) => {
+    const { error } = await supabase.from('deals').delete().eq('id', id);
+    if (error) return error.message;
+    setRows(r => r.filter(x => x.id !== id));
+    return null;
+  }, [supabase]);
+
+  const reorder = useCallback(async (orderedIds: string[]) => {
+    const pos = new Map(orderedIds.map((id, i) => [id, i]));
+    setRows(r => r.map(x => (pos.has(x.id) ? { ...x, sort_order: pos.get(x.id)! } : x)));
+    const updates = orderedIds.map((id, i) => supabase.from('deals').update({ sort_order: i }).eq('id', id));
+    const res = await Promise.all(updates);
+    const bad = res.find(x => x.error);
+    if (bad) say(`Couldn't save the new order: ${bad.error!.message}`);
+  }, [supabase, say]);
+
+  async function logout() {
+    await supabase.auth.signOut();
+    router.replace('/login');
+    router.refresh();
+  }
+
+  const activeCount = rows.filter(r => ACTIVE_STAGES.includes(String(r.data.stage || ''))).length;
+  const openRow = openId ? rows.find(r => r.id === openId) || null : null;
+
+  return (
+    <>
+      <header className="top">
+        <div className="top-in wrap">
+          <div className="logo"><span>WIN</span><span>VESTMENT</span></div>
+          <div className="mode">Deal Tracker</div>
+          <div className="actions">
+            <span className={`hb ${live ? 'live' : 'off'}`} title={live ? 'Changes from your team appear automatically' : 'Live updates are off. Reload the page to see the latest.'}>
+              {live ? 'Live' : 'Not live'}
+            </span>
+            {!live && <button className="hb" onClick={load}>☁ Reload</button>}
+            {me.role === 'admin' && <button className="hb admin" onClick={() => setAdmin(true)}>🔒 ADMIN</button>}
+            {me.role === 'admin' && <a className="hb excel hide-sm" href="/api/export">⬇ JSON Backup</a>}
+            <button className="hb new" onClick={() => setOpenId(null)}>+ New Deal</button>
+            <span className="who hide-sm">{me.name}</span>
+            <button className="hb" onClick={logout}>⎋ Log out</button>
+          </div>
+        </div>
+      </header>
+      <nav className="tabs">
+        <div className="tabs-in wrap">
+          {TABS.map(([k, l]) => (
+            <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>
+              {l}{k === 'db' && <span className="n">{activeCount}</span>}
+            </button>
+          ))}
+        </div>
+      </nav>
+      <main className="wrap">
+        {tab === 'db' ? (
+          loaded ? <DealDatabase rows={rows} onOpen={id => setOpenId(id)} onNew={() => setOpenId(null)} onSave={saveDeal} onReorder={reorder} say={say} />
+                 : <div className="empty">Loading deals…</div>
+        ) : (
+          <div className="placeholder">
+            <h2>{TABS.find(t => t[0] === tab)?.[1].replace(/^\S+\s/, '')}</h2>
+            This screen is coming in the next phase. Until then, keep using the old tracker for it.
+          </div>
+        )}
+      </main>
+      {openId !== undefined && (
+        <DealPanel
+          key={openId ?? 'new'}
+          row={openRow}
+          me={me}
+          onClose={() => setOpenId(undefined)}
+          onSave={saveDeal}
+          onDelete={deleteDeal}
+          say={say}
+        />
+      )}
+      {admin && <AdminDialog me={me} onClose={() => setAdmin(false)} onImported={load} say={say} />}
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </>
+  );
+}

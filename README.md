@@ -1,36 +1,37 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Winvestment Deal Tracker
 
-## Getting Started
+Replacement for the old Winvestment deal tracker. Same look, real per-person logins, a proper database, live updates, and a history of who changed what.
 
-First, run the development server:
+## Stack
+- Next.js 15 (App Router, TypeScript), hosted on Vercel
+- Supabase: Postgres database, logins, row-level security, realtime
 
+## Run it locally
 ```bash
+npm install
+npx supabase start          # needs Docker; prints local keys (already in .env.local for the CLI defaults)
+npx supabase db reset       # applies supabase/migrations
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
+The first account created becomes an admin. Admins add everyone else from the ADMIN button.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Permissions
+| | User | Admin |
+|---|---|---|
+| View, add, edit deals | ✓ | ✓ |
+| Delete deals | | ✓ |
+| Manage people, import, download backups | | ✓ |
+| WinFin, monthly P&L, platform logins | | ✓ |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Rules live in `supabase/migrations` (row-level security), not just in the screens.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Importing from the old tracker
+ADMIN → Import → choose the old tracker's JSON export. Deals with the same id are replaced, so it can be re-run with newer exports until switch-over. Every upload is also stored whole in the `imports` table.
 
-## Learn More
+## Where things are
+- `src/lib/dealModel.ts`: stages, checklist, next task, last activity, alerts
+- `src/lib/legacyImport.ts`: old JSON export → new tables
+- `src/components/`: screens
+- `supabase/migrations/`: database tables and permissions
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Never commit real data or keys. `/data/` and `.env*` are git-ignored.
