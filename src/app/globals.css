@@ -238,3 +238,4 @@ table.tk.lite { min-width: 900px; }
 .lg.lg-page { background: transparent; }
 .lg .note-link { background: none; border: none; cursor: pointer; font-size: 10px; font-weight: 700; color: #2563eb; padding: 0; font-family: inherit; text-decoration: underline; }
 .lg .note-link.del { color: #dc2626; }
+.lg .wf-row:hover{background:var(--bg)}

@@ -10,6 +10,7 @@ import Vendors from './Vendors';
 import Platforms from './Platforms';
 import TcTracker from './TcTracker';
 import { VaKpi, AcqKpi } from './TeamKpi';
+import WinFin from './WinFin';
 import { onTcTracker } from '@/lib/tc';
 
 export interface Me { id: string; name: string; role: 'admin' | 'user' }
@@ -164,6 +165,8 @@ export default function TrackerApp({ me }: { me: Me }) {
           <VaKpi rows={rows} me={me} onOpen={id => setOpenId(id)} onCreateDeal={d => saveDeal(d, { isNew: true })} say={say} />
         ) : tab === 'jracq' ? (
           <AcqKpi rows={rows} me={me} say={say} />
+        ) : tab === 'winfin' ? (
+          <WinFin rows={rows} me={me} say={say} />
         ) : (
           <div className="placeholder">
             <h2>{TABS.find(t => t[0] === tab)?.[1].replace(/^\S+\s/, '')}</h2>
