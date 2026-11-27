@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   const db = createServiceClient();
   const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: full_name || '' } });
   if (error || !data.user) return NextResponse.json({ error: error?.message || 'Could not create the user.' }, { status: 400 });
-  await db.from('profiles').update({ full_name: full_name || email.split('@')[0], role: role === 'admin' ? 'admin' : 'user' }).eq('id', data.user.id);
+  await db.from('profiles').update({ full_name: full_name || email.split('@')[0], role: role === 'admin' ? 'admin' : 'user', active: true }).eq('id', data.user.id);
   return NextResponse.json({ ok: true });
 }
 

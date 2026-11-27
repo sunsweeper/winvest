@@ -31,17 +31,21 @@ as $$
   select exists (select 1 from public.profiles p where p.id = auth.uid() and p.active);
 $$;
 
--- New sign-ups get a profile. The very first account becomes an admin; everyone after is a user.
+-- New accounts get a profile. The very first account becomes an active admin.
+-- Everyone after starts switched OFF, so a stray sign-up can never see data;
+-- the app's "Add a person" (admins only) switches the new person on.
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql security definer set search_path = public
 as $$
+declare first_user boolean := not exists (select 1 from public.profiles);
 begin
-  insert into public.profiles (id, full_name, role)
+  insert into public.profiles (id, full_name, role, active)
   values (
     new.id,
     coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
-    case when exists (select 1 from public.profiles) then 'user'::public.app_role else 'admin'::public.app_role end
+    case when first_user then 'admin'::public.app_role else 'user'::public.app_role end,
+    first_user
   );
   return new;
 end;
@@ -57,7 +61,7 @@ create policy "admins manage profiles" on public.profiles for all using (public.
 
 -- ── Deals ──────────────────────────────────────────────────────────
 create or replace function public.try_date(t text)
-returns date language plpgsql immutable as $$
+returns date language plpgsql immutable set search_path = public as $$
 begin
   if t is null or t !~ '^\d{4}-\d{2}-\d{2}' then return null; end if;
   return substr(t, 1, 10)::date;
@@ -66,7 +70,7 @@ end;
 $$;
 
 create or replace function public.try_num(t text)
-returns numeric language plpgsql immutable as $$
+returns numeric language plpgsql immutable set search_path = public as $$
 begin
   if t is null or btrim(t) = '' then return null; end if;
   return regexp_replace(t, '[^0-9.\-]', '', 'g')::numeric;
@@ -105,7 +109,7 @@ create table public.deal_history (
 create index deal_history_deal_idx on public.deal_history (deal_id, changed_at desc);
 
 create or replace function public.deals_touch()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = public as $$
 begin
   new.updated_at := now();
   new.updated_by := coalesce(auth.uid(), new.updated_by);
