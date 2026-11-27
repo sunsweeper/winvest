@@ -7,7 +7,7 @@ import {
 } from '@/lib/dealModel';
 import type { DealRow, Me } from './TrackerApp';
 
-type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string };
+type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
 
 const SECTIONS: { title: string; fields: F[] }[] = [
   { title: 'Property', fields: [
@@ -39,15 +39,15 @@ const SECTIONS: { title: string; fields: F[] }[] = [
   ] },
   { title: 'Financials', fields: [
     { k: 'contract_price', label: 'Contract Price ($)', type: 'money' },
-    { k: 'assignment_fee', label: 'Projected Assignment Fee ($)', type: 'money' },
-    { k: 'reduction', label: 'Was there a reduction?', type: 'yesno' },
-    { k: 'reduction_amount', label: 'Reduction Amount ($)', type: 'money' },
+    { k: 'assignment_fee', label: 'Projected Assignment Fee ($)', type: 'money', admin: true },
+    { k: 'reduction', label: 'Was there a reduction?', type: 'yesno', admin: true },
+    { k: 'reduction_amount', label: 'Reduction Amount ($)', type: 'money', admin: true },
     { k: 'emd_received', label: 'EMD Received?', type: 'yesno' },
     { k: 'emd_amount', label: 'EMD Amount ($)', type: 'money' },
     { k: 'arv', label: 'ARV ($)', type: 'money' },
     { k: 'repair_estimate', label: 'Repair Estimate ($)', type: 'money' },
     { k: 'mortgage_balance', label: 'Mortgage Balance ($)', type: 'money' },
-    { k: 'actual_profit', label: 'Actual Profit ($)', type: 'money' },
+    { k: 'actual_profit', label: 'Actual Profit ($)', type: 'money', admin: true },
   ] },
   { title: 'Title & Partner', fields: [
     { k: 'title_company', label: 'Title Company', list: 'title' },
@@ -192,7 +192,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
           </div>
 
           {SECTIONS.map(s => (
-            <div key={s.title} className="sec"><h3>{s.title}</h3><div className="grid">{s.fields.map(field)}</div></div>
+            <div key={s.title} className="sec"><h3>{s.title}</h3><div className="grid">{s.fields.filter(f => !f.admin || me.role === 'admin').map(field)}</div></div>
           ))}
           {stageUp === 'CLOSED' && <div className="sec"><h3>Closing</h3><div className="grid">{CLOSED_FIELDS.map(field)}</div></div>}
           {stageUp === 'DEAD' && <div className="sec"><h3>Cancellation</h3><div className="grid">{DEAD_FIELDS.map(field)}</div></div>}

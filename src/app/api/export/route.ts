@@ -8,11 +8,20 @@ export async function GET() {
   const me = await currentProfile();
   if (!me || me.role !== 'admin') return NextResponse.json({ error: 'Only admins can export.' }, { status: 403 });
   const db = await createClient();
-  const [{ data: deals }, { data: records }] = await Promise.all([
-    db.from('deals').select('data, sort_order').order('sort_order', { nullsFirst: false }),
+  const [{ data: deals }, { data: records }, { data: money }] = await Promise.all([
+    db.from('deals').select('id, data, sort_order').order('sort_order', { nullsFirst: false }),
     db.from('records').select('collection, id, data'),
+    db.from('deal_money').select('deal_id, data'),
   ]);
-  const out: Record<string, unknown> = { exported_at: new Date().toISOString(), deals: (deals || []).map(d => ({ ...d.data, sort_order: d.sort_order })) };
+  // Put each deal's fees and profit back on it, and drop the asking price the database adds for regular users
+  const m = new Map((money || []).map(x => [x.deal_id as string, x.data as Record<string, unknown>]));
+  const out: Record<string, unknown> = {
+    exported_at: new Date().toISOString(),
+    deals: (deals || []).map(d => {
+      const { asking_price: _ask, ...rest } = d.data as Record<string, unknown>; // eslint-disable-line @typescript-eslint/no-unused-vars
+      return { ...rest, ...(m.get(d.id) || {}), sort_order: d.sort_order };
+    }),
+  };
   for (const r of records || []) {
     if (r.collection === 'settings') { out[r.id] = r.id.endsWith('_names') ? (r.data as { names: unknown }).names : r.data; continue; }
     if (['va_kpi', 'acq_kpi', 'monthly'].includes(r.collection)) {

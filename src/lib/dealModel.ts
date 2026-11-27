@@ -288,3 +288,10 @@ export function withStageChange(prev: Deal | null, next: Deal, at: string, by: s
   }
   return hist.length ? { ...next, stage_history: hist } : next;
 }
+
+/** Deal fields only admins can see or change. The database keeps them in deal_money
+ *  (admin-only) and drops them from anyone else's save; keep in sync with public.money_keys(). */
+export const MONEY_KEYS = ['assignment_fee', 'actual_profit', 'reduction', 'reduction_amount', 'split',
+  'financing_provided', 'financing_amount', 'financing_profit', 'financing_notes'] as const;
+export const pickMoney = (d: Record<string, unknown>) =>
+  Object.fromEntries(MONEY_KEYS.filter(k => k in d).map(k => [k, d[k]]));

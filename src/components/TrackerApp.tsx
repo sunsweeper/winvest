@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { ACTIVE_STAGES, type Deal } from '@/lib/dealModel';
+import { ACTIVE_STAGES, pickMoney, type Deal } from '@/lib/dealModel';
 import DealDatabase from './DealDatabase';
 import DealPanel from './DealPanel';
 import AdminDialog from './AdminDialog';
@@ -27,7 +27,13 @@ const ADMIN_TABS = new Set(['platforms', 'winfin', 'kpi']);
 export default function TrackerApp({ me }: { me: Me }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
-  const [rows, setRows] = useState<DealRow[]>([]);
+  const [rawRows, setRows] = useState<DealRow[]>([]);
+  // Admins only: fees, profit, split and financing, kept apart from the deal (see deal_money)
+  const [money, setMoney] = useState<Record<string, Record<string, unknown>>>({});
+  const isAdmin = me.role === 'admin';
+  const rows = useMemo(() => (isAdmin
+    ? rawRows.map(r => (money[r.id] ? { ...r, data: { ...r.data, ...money[r.id] } } : r))
+    : rawRows), [rawRows, money, isAdmin]);
   const [loaded, setLoaded] = useState(false);
   const [live, setLive] = useState(false);
   const [tab, setTab] = useState('db');
@@ -40,11 +46,15 @@ export default function TrackerApp({ me }: { me: Me }) {
   useEffect(() => { rowsRef.current = rows; }, [rows]);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('deals').select('id, data, sort_order, updated_at');
-    if (error) { say(`Couldn't load deals: ${error.message}`); return; }
+    const [{ data, error }, m] = await Promise.all([
+      supabase.from('deals').select('id, data, sort_order, updated_at'),
+      isAdmin ? supabase.from('deal_money').select('deal_id, data') : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (error || m.error) { say(`Couldn't load deals: ${(error || m.error)!.message}`); return; }
+    setMoney(Object.fromEntries(((m.data || []) as { deal_id: string; data: Record<string, unknown> }[]).map(x => [x.deal_id, x.data])));
     setRows((data || []) as DealRow[]);
     setLoaded(true);
-  }, [supabase, say]);
+  }, [supabase, say, isAdmin]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -62,8 +72,23 @@ export default function TrackerApp({ me }: { me: Me }) {
         }
       })
       .subscribe(status => setLive(status === 'SUBSCRIBED'));
-    return () => { supabase.removeChannel(ch); };
-  }, [supabase]);
+    // Another admin's fee or profit change (admins only; the database sends these to no one else)
+    const mch = isAdmin ? supabase
+      .channel(`deal-money-${Math.random().toString(36).slice(2, 8)}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'deal_money' }, payload => {
+        if (payload.eventType === 'DELETE') return;
+        const n = payload.new as { deal_id: string; data: Record<string, unknown> };
+        setMoney(m => ({ ...m, [n.deal_id]: n.data }));
+      })
+      .subscribe() : null;
+    return () => { supabase.removeChannel(ch); if (mch) supabase.removeChannel(mch); };
+  }, [supabase, isAdmin]);
+
+  const keepMoney = useCallback((deal: Deal) => {
+    if (!isAdmin) return;
+    const m = pickMoney(deal);
+    if (Object.keys(m).length) setMoney(x => ({ ...x, [deal.id]: { ...x[deal.id], ...m } }));
+  }, [isAdmin]);
 
   /** Save one deal. Refuses if someone else saved it since it was opened. */
   const saveDeal = useCallback(async (deal: Deal, opts: { isNew?: boolean; expectUpdatedAt?: string } = {}) => {
@@ -71,6 +96,7 @@ export default function TrackerApp({ me }: { me: Me }) {
       const minOrder = Math.min(0, ...rows.map(r => r.sort_order ?? 0));
       const { data, error } = await supabase.from('deals').insert({ id: deal.id, data: deal, sort_order: minOrder - 1 }).select('id, data, sort_order, updated_at').single();
       if (error) return error.message;
+      keepMoney(deal);
       setRows(r => [...r.filter(x => x.id !== data.id), data as DealRow]);
       return null;
     }
@@ -79,9 +105,10 @@ export default function TrackerApp({ me }: { me: Me }) {
     const { data, error } = await q.select('id, data, sort_order, updated_at');
     if (error) return error.message;
     if (!data || !data.length) return 'Someone else changed this deal while you had it open. Close it and open it again to see their changes.';
+    keepMoney(deal);
     setRows(r => r.map(x => (x.id === deal.id ? (data[0] as DealRow) : x)));
     return null;
-  }, [supabase, rows]);
+  }, [supabase, rows, keepMoney]);
 
   /** Change one deal from a board or list: always starts from the latest copy, refuses if someone saved in between. */
   const updateDeal = useCallback(async (id: string, fn: (d: Deal) => Deal, okMsg?: string) => {
