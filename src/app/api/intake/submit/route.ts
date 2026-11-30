@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { checkLink } from '@/lib/intakeAccess';
 import { FIELDS, validate } from '@/lib/intake';
-import { buildDeal } from '@/lib/intakeServer';
+import { buildDeal, fieldsPrint } from '@/lib/intakeServer';
 
 export const runtime = 'nodejs';
 
@@ -34,6 +34,13 @@ export async function POST(req: Request) {
     const sort = Math.min(0, Number(top?.[0]?.sort_order ?? 0)) - 1;
     const { error } = await r.db.from('deals').insert({ id: deal.id, data: deal, sort_order: sort, created_at: now });
     if (error && error.code !== '23505') return NextResponse.json({ ok: false, error: 'The deal could not be saved. Please press Submit deal again.' }, { status: 500 });
+    if (error) {
+      // Already saved under this submission id: fine if it is the same deal (a retry), otherwise tell the page
+      // to start a new submission so a different deal is never dropped.
+      const { data: had } = await r.db.from('deals').select('data').eq('id', deal.id).maybeSingle();
+      const fp = (had?.data as { intake?: { fields_fp?: string } } | undefined)?.intake?.fields_fp;
+      if (fp !== fieldsPrint(v)) return NextResponse.json({ ok: false, code: 'new_submission', error: 'Please press Submit deal again.' }, { status: 409 });
+    }
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ ok: false, error: 'Something went wrong. Please press Submit deal again — the deal will not be added twice.' }, { status: 500 });

@@ -1,5 +1,5 @@
 // Server half of the New Deal Intake Form: the signed link and the deal a submission creates.
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { fmtPhone } from './intake';
 
 export const INTAKE_RECORD = { collection: 'monthly', id: '__intake_form' } as const;
@@ -22,6 +22,8 @@ export const linkFor = (origin: string, keyId: string) => `${origin}/intake#t=${
 export const dealIdFor = (submissionId: string) => 'in' + createHmac('sha256', 'winvest-intake-deal').update(submissionId).digest('hex').slice(0, 18);
 
 /** The deal a submission creates (same shape the old form produced) */
+/** Fingerprint of what the rep typed, so a re-sent submission id can be told apart from a different deal */
+export const fieldsPrint = (v: Record<string, string>) => createHash('sha256').update(JSON.stringify(Object.keys(v).sort().map(k => [k, v[k]]))).digest('hex').slice(0, 32);
 export function buildDeal(v: Record<string, string>, rep: { id: string; name: string }, meta: { keyId: string; submissionId: string; now: string }) {
   const num = (s: string) => (s ? Number(s.replace(/[,\s$]/g, '')) : '');
   return {
@@ -32,6 +34,6 @@ export function buildDeal(v: Record<string, string>, rep: { id: string; name: st
     contract_price: num(v.contract_price), arv: num(v.arv), repair_estimate: num(v.repair_estimate), mortgage_balance: num(v.mortgage_balance),
     notes: v.notes || '', acq_rep_id: rep.id, acquisition: rep.name, created_at: meta.now, updated_at: meta.now,
     stage_history: [{ stage: v.stage, at: meta.now, by: `Intake form (${rep.name})` }],
-    intake: { form_key_id: meta.keyId, submitted_at: meta.now, submission_id: meta.submissionId, acquisition_rep: rep.name, acquisition_rep_id: rep.id },
+    intake: { form_key_id: meta.keyId, submitted_at: meta.now, submission_id: meta.submissionId, fields_fp: fieldsPrint(v), acquisition_rep: rep.name, acquisition_rep_id: rep.id },
   };
 }

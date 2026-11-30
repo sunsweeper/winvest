@@ -14,16 +14,20 @@ const store = {
   del: (k: string) => { try { sessionStorage.removeItem(k); } catch { /* private mode */ } },
 };
 // One id per deal being entered: a retry, double-click or refresh re-sends the SAME submission (never added twice)
+// Kept in memory too, for browsers that block sessionStorage (otherwise every retry would get a new id).
+let memSid: string | null = null;
 function submissionId() {
-  let id = store.get(SID_KEY);
-  if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(16).padStart(2, '0')).join(''); store.set(SID_KEY, id); }
+  let id = store.get(SID_KEY) || memSid;
+  if (!id) id = Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(16).padStart(2, '0')).join('');
+  memSid = id; store.set(SID_KEY, id);
   return id;
 }
+const clearSid = () => { memSid = null; store.del(SID_KEY); };
 const fmtMoney = (s: string) => { const v = s.replace(/[^0-9.]/g, ''); const p = v.split('.'); const i = p[0].replace(/^0+(?=\d)/, '');
   return (i ? Number(i).toLocaleString('en-US') : '') + (p.length > 1 ? '.' + p[1].slice(0, 2) : ''); };
 async function call(path: string, body: unknown) {
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit', cache: 'no-store' });
-  let j: { ok?: boolean; error?: string; acquisition?: { id: string; name: string }[] } = {};
+  let j: { ok?: boolean; code?: string; error?: string; acquisition?: { id: string; name: string }[] } = {};
   try { j = await r.json(); } catch { /* empty */ }
   return { status: r.status, body: j };
 }
@@ -82,8 +86,11 @@ export default function IntakePage() {
     MONEY.forEach(f => { vals[f] = vals[f].replace(/[,\s$]/g, ''); });
     setBusy(true);
     try {
-      const r = await call('/api/intake/submit', { token: token.current, submission_id: submissionId(), website: hp, fields: vals });
-      if (r.status === 200 && r.body.ok) { store.del(SID_KEY); setView('done'); return; }
+      const send = () => call('/api/intake/submit', { token: token.current, submission_id: submissionId(), website: hp, fields: vals });
+      let r = await send();
+      // That id already holds a different deal (the earlier one was saved): send this one as a new submission
+      if (r.status === 409 && r.body.code === 'new_submission') { clearSid(); r = await send(); }
+      if (r.status === 200 && r.body.ok) { clearSid(); setView('done'); return; }
       if (r.status === 403) { linkError(r.body.error); return; }
       setBanner(r.body.error || 'Something went wrong. Please press Submit deal again.');
       window.scrollTo(0, 0);
@@ -92,7 +99,7 @@ export default function IntakePage() {
       window.scrollTo(0, 0);
     } finally { setBusy(false); }
   };
-  const another = () => { const rep = v.acquisition_id; setV({ ...blank(), acquisition_id: rep }); setErrs({}); setBanner(''); store.del(SID_KEY); setView('form'); };
+  const another = () => { const rep = v.acquisition_id; setV({ ...blank(), acquisition_id: rep }); setErrs({}); setBanner(''); clearSid(); setView('form'); };
 
   const box = (f: Field, label: string, input: React.ReactNode, full = false) => (
     <div className={`${full ? 'full ' : ''}${errs[f] ? 'bad' : ''}`} key={f}>
