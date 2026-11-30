@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import {
-  STAGES, EDITABLE_STAGES, DEAL_TYPES, DEFAULT_SOURCES, CHECKLIST_OWNERS, checklist, setChecklistItem,
+  STAGES, EDITABLE_STAGES, stageLabel, DEAL_TYPES, DEFAULT_SOURCES, CHECKLIST_OWNERS, checklist, setChecklistItem,
   withStageChange, usDate, type Deal,
 } from '@/lib/dealModel';
 import type { DealRow, Me } from './TrackerApp';
@@ -93,6 +93,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
+  const [ptab, setPtab] = useState<'details' | 'checklist' | 'notes' | 'history'>('details');
+  const [showDone, setShowDone] = useState<Record<string, boolean>>({});
   const [lists, setLists] = useState<{ acq: string[]; title: string[]; sources: string[] }>({ acq: [], title: [], sources: DEFAULT_SOURCES });
   const [history, setHistory] = useState<{ changed_at: string; action: string; who: string }[]>([]);
 
@@ -127,7 +129,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
   const items = checklist(d, today);
 
   async function save() {
-    if (!String(d.address || '').trim()) { setErr('Enter the property address.'); return; }
+    if (!String(d.address || '').trim()) { setErr('Enter the property address.'); setPtab('details'); return; }
     setBusy(true); setErr('');
     const now = new Date().toISOString();
     const out = withStageChange(row ? row.data : null, { ...d, updated_at: now }, now, me.name);
@@ -172,58 +174,79 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
       <div className="scrim" onClick={onClose} />
       <aside className="sheet" role="dialog" aria-label={isNew ? 'New deal' : 'Edit deal'}>
         <div className="sheet-h">
-          <h2>{isNew ? 'New Deal' : d.address || 'Deal'}</h2>
-          <button className="x" onClick={onClose} aria-label="Close">✕</button>
+          <div className="sheet-top">
+            <h2>{isNew ? 'New Deal' : d.address || 'Deal'}</h2>
+            <button className="x" onClick={onClose} aria-label="Close">✕</button>
+          </div>
+          <div className="stagerow">
+            <label htmlFor="f-stage">Stage</label>
+            <i className="dot" style={{ background: STAGES[stageUp]?.color || '#999' }} />
+            <select id="f-stage" value={stageUp} onChange={e => set('stage', e.target.value)}>
+              {!stageUp && <option value="">— Select —</option>}
+              {stageOpts.map(s => <option key={s} value={s}>{stageLabel(s)}{!EDITABLE_STAGES.includes(s) ? ' (old stage)' : ''}</option>)}
+            </select>
+          </div>
+          <div className="ptabs" role="tablist">
+            <button role="tab" aria-selected={ptab === 'details'} className={`tab ${ptab === 'details' ? 'on' : ''}`} onClick={() => setPtab('details')}>Details</button>
+            <button role="tab" aria-selected={ptab === 'checklist'} className={`tab ${ptab === 'checklist' ? 'on' : ''}`} onClick={() => setPtab('checklist')}>Checklist <span className="n">{items.filter(i => i.state === 'todo' || i.state === 'late').length} open</span></button>
+            <button role="tab" aria-selected={ptab === 'notes'} className={`tab ${ptab === 'notes' ? 'on' : ''}`} onClick={() => setPtab('notes')}>Notes{String(d.notes || '').trim() ? ' •' : ''}</button>
+            {!isNew && <button role="tab" aria-selected={ptab === 'history'} className={`tab ${ptab === 'history' ? 'on' : ''}`} onClick={() => setPtab('history')}>History</button>}
+          </div>
         </div>
         <div className="sheet-b">
-          <div className="sec">
-            <h3>Stage</h3>
-            <div className="stagepick">
-              {stageOpts.map(s => {
-                const st = STAGES[s], on = stageUp === s;
+          {ptab === 'details' && <>
+            {SECTIONS.map(s => (
+              <div key={s.title} className="sec"><h3>{s.title}</h3><div className="grid">{s.fields.filter(f => !f.admin || me.role === 'admin').map(field)}</div></div>
+            ))}
+            {stageUp === 'CLOSED' && <div className="sec"><h3>Closing</h3><div className="grid">{CLOSED_FIELDS.map(field)}</div></div>}
+            {stageUp === 'DEAD' && <div className="sec"><h3>Cancellation</h3><div className="grid">{DEAD_FIELDS.map(field)}</div></div>}
+          </>}
+
+          {ptab === 'notes' && (
+            <div className="sec">
+              <h3>Notes</h3>
+              <div className="fld full"><textarea id="f-notes" value={String(d.notes || '')} onChange={e => set('notes', e.target.value)} aria-label="Notes" style={{ minHeight: 320 }} /></div>
+            </div>
+          )}
+
+          {ptab === 'checklist' && (
+            <div className="sec">
+              {(Object.keys(CHECKLIST_OWNERS) as (keyof typeof CHECKLIST_OWNERS)[]).map(o => {
+                const mine = items.filter(i => i.o === o);
+                const open = mine.filter(i => i.state === 'todo' || i.state === 'late');
+                const closed = mine.filter(i => i.state === 'done' || i.state === 'na');
+                const applicable = mine.filter(i => i.state !== 'na').length;
+                const shownItems = showDone[o] ? [...open, ...closed] : open;
                 return (
-                  <button key={s} type="button" className="chip" onClick={() => set('stage', s)}
-                    style={on ? { background: st?.color, borderColor: st?.color, color: '#fff' } : { borderColor: st?.border, color: st?.color }}>
-                    {st?.icon} {s}{!EDITABLE_STAGES.includes(s) ? ' (old stage)' : ''}
-                  </button>
+                  <div key={o} className="cl-group">
+                    <h4><span>{CHECKLIST_OWNERS[o]}</span><span>{mine.filter(i => i.state === 'done').length}/{applicable} done</span></h4>
+                    {shownItems.map(i => (
+                      <div key={i.id} className="cl-row">
+                        <input type="checkbox" id={`cl-${i.id}`} checked={i.state === 'done'} disabled={i.state === 'na'}
+                          onChange={e => setD(x => setChecklistItem(x, i.id, e.target.checked ? 'done' : null, new Date().toISOString(), me.name))} />
+                        <label htmlFor={`cl-${i.id}`} className={`t ${i.state === 'done' || i.state === 'na' ? 'done' : ''} ${i.state === 'late' ? 'late' : ''}`}>
+                          {i.t}{i.state === 'na' ? <span className="muted small"> · N/A</span> : null}
+                          {i.due && i.state !== 'done' && i.state !== 'na' ? <span className="muted small"> · {i.state === 'late' ? 'was due' : 'due'} {usDate(i.due)}</span> : null}
+                        </label>
+                        <button type="button" className="na" aria-label={i.state === 'na' ? `${i.t}: mark as applies` : `${i.t}: mark not applicable`}
+                          onClick={() => setD(x => setChecklistItem(x, i.id, i.state === 'na' ? null : 'na', new Date().toISOString(), me.name))}>
+                          {i.state === 'na' ? 'Applies' : 'N/A'}
+                        </button>
+                      </div>
+                    ))}
+                    {!open.length && !showDone[o] && <div className="panel-note" style={{ padding: '6px 0' }}>All done.</div>}
+                    {closed.length > 0 && (
+                      <button type="button" className="cl-more" onClick={() => setShowDone(x => ({ ...x, [o]: !x[o] }))}>
+                        {showDone[o] ? 'Hide done and N/A' : `Show ${closed.length} done or N/A`}
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
-          </div>
+          )}
 
-          {SECTIONS.map(s => (
-            <div key={s.title} className="sec"><h3>{s.title}</h3><div className="grid">{s.fields.filter(f => !f.admin || me.role === 'admin').map(field)}</div></div>
-          ))}
-          {stageUp === 'CLOSED' && <div className="sec"><h3>Closing</h3><div className="grid">{CLOSED_FIELDS.map(field)}</div></div>}
-          {stageUp === 'DEAD' && <div className="sec"><h3>Cancellation</h3><div className="grid">{DEAD_FIELDS.map(field)}</div></div>}
-
-          <div className="sec">
-            <h3>Notes</h3>
-            <div className="fld full"><textarea id="f-notes" value={String(d.notes || '')} onChange={e => set('notes', e.target.value)} aria-label="Notes" /></div>
-          </div>
-
-          <div className="sec">
-            <h3>✅ Deal checklist</h3>
-            {(Object.keys(CHECKLIST_OWNERS) as (keyof typeof CHECKLIST_OWNERS)[]).map(o => (
-              <div key={o} className="cl-group">
-                <h4>{CHECKLIST_OWNERS[o]}</h4>
-                {items.filter(i => i.o === o).map(i => (
-                  <div key={i.id} className="cl-row">
-                    <input type="checkbox" id={`cl-${i.id}`} checked={i.state === 'done'}
-                      onChange={e => setD(x => setChecklistItem(x, i.id, e.target.checked ? 'done' : null, new Date().toISOString(), me.name))} />
-                    <label htmlFor={`cl-${i.id}`} className={`t ${i.state === 'done' || i.state === 'na' ? 'done' : ''} ${i.state === 'late' ? 'late' : ''}`}>
-                      {i.t}{i.due && i.state !== 'done' && i.state !== 'na' ? <span className="muted small"> · {i.state === 'late' ? 'was due' : 'due'} {usDate(i.due)}</span> : null}
-                    </label>
-                    <select aria-label={`${i.t} status`} value={i.state === 'na' ? 'na' : ''} onChange={e => setD(x => setChecklistItem(x, i.id, e.target.value === 'na' ? 'na' : (i.state === 'done' ? 'done' : null), new Date().toISOString(), me.name))}>
-                      <option value="">Applies</option><option value="na">N/A</option>
-                    </select>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-
-          {!isNew && (
+          {ptab === 'history' && !isNew && (
             <div className="sec">
               <h3>Change history</h3>
               {history.length ? (
@@ -238,7 +261,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             ? <><span className="err" style={{ alignSelf: 'center' }}>Delete this deal for everyone?</span><button className="btn danger" onClick={del} disabled={busy}>Yes, delete</button><button className="btn" onClick={() => setConfirmDel(false)}>Keep it</button></>
             : <button className="btn danger" onClick={() => setConfirmDel(true)} style={{ marginRight: 'auto' }}>Delete</button>)}
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : '💾 Save Deal'}</button>
+          <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save Deal'}</button>
         </div>
         <datalist id="sources">{lists.sources.map(s => <option key={s} value={s} />)}</datalist>
         <datalist id="acq">{lists.acq.map(s => <option key={s} value={s} />)}</datalist>

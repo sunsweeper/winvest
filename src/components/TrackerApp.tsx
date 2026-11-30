@@ -18,8 +18,8 @@ export interface Me { id: string; name: string; role: 'admin' | 'user' }
 export interface DealRow { id: string; data: Deal; sort_order: number | null; updated_at: string }
 
 const TABS: [string, string][] = [
-  ['db', '📁 Deal Database'], ['tc', '📋 TC Tracker'], ['dispo', '🗺 Dispo'], ['vendors', '📞 Vendors'],
-  ['platforms', '🔐 Platforms'], ['va', '📞 VA KPI'], ['jracq', '🎯 Jr Acq KPI'], ['winfin', '🏦 WinFin'], ['kpi', '📊 KPI Dashboard'],
+  ['db', 'Deal Database'], ['tc', 'TC Tracker'], ['dispo', 'Dispo'], ['vendors', 'Vendors'],
+  ['platforms', 'Platforms'], ['va', 'VA KPI'], ['jracq', 'Jr Acq KPI'], ['winfin', 'WinFin'], ['kpi', 'KPI Dashboard'],
 ];
 /** Tabs only admins can open (the database enforces this too) */
 const ADMIN_TABS = new Set(['platforms', 'winfin', 'kpi']);
@@ -40,6 +40,12 @@ export default function TrackerApp({ me }: { me: Me }) {
   const [openId, setOpenId] = useState<string | null | undefined>(undefined); // undefined = closed, null = new deal
   const [admin, setAdmin] = useState(false);
   const [toast, setToast] = useState('');
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) menuRef.current.removeAttribute('open'); };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, []);
 
   const say = useCallback((m: string) => { setToast(m); setTimeout(() => setToast(''), 2600); }, []);
   const rowsRef = useRef<DealRow[]>([]);
@@ -155,15 +161,20 @@ export default function TrackerApp({ me }: { me: Me }) {
           <div className="logo"><span>WALCH</span><span>VEST</span></div>
           <div className="mode">Deal Tracker</div>
           <div className="actions">
-            <span className={`hb ${live ? 'live' : 'off'}`} title={live ? 'Changes from your team appear automatically' : 'Live updates are off. Reload the page to see the latest.'}>
-              {live ? 'Live' : 'Not live'}
+            <span className={`livedot ${live ? '' : 'off'}`} title={live ? 'Changes from your team appear automatically' : 'Live updates are off. Reload to see the latest.'}>
+              {live ? 'Live' : <>Not live · <button onClick={load}>Reload</button></>}
             </span>
-            {!live && <button className="hb" onClick={load}>☁ Reload</button>}
-            {me.role === 'admin' && <button className="hb admin" onClick={() => setAdmin(true)}>🔒 ADMIN</button>}
-            {me.role === 'admin' && <a className="hb excel hide-sm" href="/api/export">⬇ JSON Backup</a>}
             <button className="hb new" onClick={() => setOpenId(null)}>+ New Deal</button>
-            <span className="who hide-sm">{me.name}</span>
-            <button className="hb" onClick={logout}>⎋ Log out</button>
+            <details className="menu" ref={menuRef}>
+              <summary className="hb" aria-label="Account menu">{me.name} ▾</summary>
+              <div className="menu-list" onClick={() => menuRef.current?.removeAttribute('open')}>
+                <div className="who2">Signed in as {me.name}{me.role === 'admin' ? ' (admin)' : ''}</div>
+                {me.role === 'admin' && <button className="mi" onClick={() => setAdmin(true)}>🔒 Admin: users &amp; import</button>}
+                {me.role === 'admin' && <a className="mi" href="/api/export">⬇ JSON Backup</a>}
+                <button className="mi" onClick={load}>☁ Reload data</button>
+                <button className="mi" onClick={logout}>⎋ Log out</button>
+              </div>
+            </details>
           </div>
         </div>
       </header>
@@ -200,7 +211,7 @@ export default function TrackerApp({ me }: { me: Me }) {
           <WinFin rows={rows} me={me} say={say} />
         ) : (
           <div className="placeholder">
-            <h2>{TABS.find(t => t[0] === tab)?.[1].replace(/^\S+\s/, '')}</h2>
+            <h2>{TABS.find(t => t[0] === tab)?.[1]}</h2>
             This screen is coming in the next phase. Until then, keep using the old tracker for it.
           </div>
         )}

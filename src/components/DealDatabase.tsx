@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import {
   STAGES, STAGE_ORDER, DB_HIDDEN_STAGES, ACTIVE_STAGES, DEAL_TYPES, typeCode, daysUntil, alertsFor,
-  checklistSummary, nextTask, activityAge, agoText, usDate, phaseOf, type Deal,
+  checklistSummary, stageLabel, nextTask, activityAge, agoText, usDate, phaseOf, type Deal,
 } from '@/lib/dealModel';
 import type { DealRow } from './TrackerApp';
 
@@ -25,7 +25,7 @@ export function TypeBadge({ t }: { t?: string }) {
   return c ? <span className={`type ${c.cls}`}>{c.code}</span> : <span className="muted">—</span>;
 }
 
-export default function DealDatabase({ rows, onOpen, onNew, onSave, onReorder, say }: {
+export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
   rows: DealRow[];
   onOpen: (id: string) => void;
   onNew: () => void;
@@ -39,6 +39,7 @@ export default function DealDatabase({ rows, onOpen, onNew, onSave, onReorder, s
   const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 } | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const [showAlerts, setShowAlerts] = useState(false);
   const today = startOfToday();
 
   const all = useMemo(() => [...rows].sort((a, b) => {
@@ -114,57 +115,70 @@ export default function DealDatabase({ rows, onOpen, onNew, onSave, onReorder, s
 
   return (
     <>
-      <div className="head">
+      <div className="head db-head">
         <div>
           <h1>Deal Database</h1>
-          <div className="sub">{shown.length} deal{shown.length !== 1 ? 's' : ''}</div>
+          <div className="sub">{shown.length} deal{shown.length !== 1 ? 's' : ''} shown</div>
+        </div>
+        <div className="typeline" role="group" aria-label="Filter by deal type">
+          <button className={`tl ${!type ? 'on' : ''}`} onClick={() => setType('')}><b>{quick.onContract}</b> on contract</button>
+          {([['Wholesale', quick.ws], ['Novation', quick.nov], ['Sub 2', quick.s2], ['Sub 2 Novation', quick.s2n, 'Sub 2 Nov'], ['Creative Financing', quick.cf, 'Creative Fin.']] as [string, number, string?][]).map(([t, n, label]) => (
+            <button key={t} className={`tl ${type === t ? 'on' : ''}`} onClick={() => setType(type === t ? '' : t)} title={type === t ? 'Show all types' : `Show only ${t}`}>
+              <b>{n}</b> {label || t}
+            </button>
+          ))}
         </div>
         <div className="tools">
-          <input id="db-search" type="search" placeholder="🔍 Search…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search deals" />
-          <select id="db-type" value={type} onChange={e => setType(e.target.value)} aria-label="Deal type">
+          <input id="db-search" type="search" placeholder="Search address, seller, phone, notes…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search deals" />
+          <select id="db-type" value={type} onChange={e => setType(e.target.value)} aria-label="Deal type" className="only-phone">
             <option value="">All Types</option>
             {DEAL_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
-          <button className="btn primary" onClick={onNew}>+ New Deal</button>
+          <select aria-label="Sort by" value={sort ? `${sort.k}:${sort.dir}` : ''} onChange={e => { const [k, dir] = e.target.value.split(':'); setSort(k ? { k: k as SortKey, dir: Number(dir) as 1 | -1 } : null); }}>
+            <option value="">Sort: my order (drag rows)</option>
+            <option value="address:1">Sort: address</option>
+            <option value="stage:1">Sort: stage</option>
+            <option value="type:1">Sort: type</option>
+            <option value="price:-1">Sort: price, high to low</option>
+            <option value="price:1">Sort: price, low to high</option>
+            <option value="closing:1">Sort: closing date</option>
+            <option value="dtc:1">Sort: days to close</option>
+            <option value="moc:-1">Sort: longest under contract</option>
+            <option value="source:1">Sort: lead source</option>
+          </select>
         </div>
       </div>
 
-      <div className="panel">
-        <div className="counters">
-          <div className="ctr"><b style={{ color: 'var(--navy)' }}>{quick.onContract}</b><span>On Contract</span></div>
-          <div className="ctr"><b style={{ color: '#1d4ed8' }}>{quick.ws}</b><span>Wholesale</span></div>
-          <div className="ctr"><b style={{ color: '#7c3aed' }}>{quick.nov}</b><span>Novation</span></div>
-          <div className="ctr"><b style={{ color: '#0891b2' }}>{quick.s2}</b><span>Sub 2</span></div>
-          <div className="ctr"><b style={{ color: '#c2410c' }}>{quick.s2n}</b><span>Sub 2 Nov</span></div>
-          <div className="ctr"><b style={{ color: '#16a34a' }}>{quick.cf}</b><span>Creative Fin.</span></div>
+      <div className="filterbar">
+        <div className="chips">
+          <button className={`chip ${!stage ? 'on' : ''}`} onClick={() => setStage('')}>
+            All <span className="n">{allCount}</span>
+          </button>
+          {STAGE_ORDER.filter(s => counts[s]).map(s => {
+            const st = STAGES[s], on = stage === s;
+            return (
+              <button key={s} className={`chip ${on ? 'on' : ''} ${DB_HIDDEN_STAGES.has(s) ? 'arch' : ''}`} onClick={() => setStage(on ? '' : s)}>
+                <i className="dot" style={{ background: st.color }} />{stageLabel(s)} <span className="n">{counts[s]}</span>
+              </button>
+            );
+          })}
         </div>
+        {alerts.length > 0 && (
+          <button className={`attn-btn ${showAlerts ? 'on' : ''}`} onClick={() => setShowAlerts(v => !v)} aria-expanded={showAlerts}>
+            <b>{alerts.length}</b> need attention {showAlerts ? '▴' : '▾'}
+          </button>
+        )}
       </div>
 
-      {alerts.length > 0 && (
+      {alerts.length > 0 && showAlerts && (
         <div className="attn">
-          <span className="t">🚨 {alerts.length} deal{alerts.length > 1 ? 's' : ''} need attention:</span>
           {alerts.map(({ r, a }) => (
             <button key={r.id} className="al" onClick={() => onOpen(r.id)} title={r.data.address}>
-              {String(r.data.address || '(no address)').split(',')[0]} — {a.join(' · ')}
+              <b>{String(r.data.address || '(no address)').split(',')[0]}</b> {a.join(' · ')}
             </button>
           ))}
         </div>
       )}
-
-      <div className="chips">
-        <button className={`chip ${!stage ? 'on' : ''}`} style={!stage ? { background: 'var(--navy)', borderColor: 'var(--navy)' } : undefined} onClick={() => setStage('')}>
-          All <span className="n">{allCount}</span>
-        </button>
-        {STAGE_ORDER.filter(s => counts[s]).map(s => {
-          const st = STAGES[s], on = stage === s;
-          return (
-            <button key={s} className={`chip ${on ? 'on' : ''}`} onClick={() => setStage(s)}
-              style={on ? { background: st.color, borderColor: st.color } : { borderColor: st.border, color: st.color }}>
-              {st.icon} {s} <span className="n" style={on ? undefined : { background: st.bg }}>{counts[s]}</span>
-            </button>
-          );
-        })}
-      </div>
 
       {shown.length === 0 ? (
         <div className="tablebox"><div className="empty">No deals match. Clear the search or pick another filter.</div></div>
@@ -207,13 +221,9 @@ export default function DealDatabase({ rows, onOpen, onNew, onSave, onReorder, s
             <table className="tk">
               <thead>
                 <tr>
-                  <th style={{ width: 28 }} />
-                  {th('Address', 'address')}{th('Stage', 'stage')}{th('Type', 'type')}{th('Price', 'price')}
-                  <th>Seller</th>
-                  {th('Closing / Signed', 'closing')}{th('Days to Close', 'dtc')}{th('Under Contract', 'moc')}
-                  <th>Memo</th>
-                  {th('Source', 'source')}
-                  <th>Checklist</th><th>Next task · Last contact</th><th>Links</th>
+                  <th style={{ width: 22 }} />
+                  {th('Property', 'address')}{th('Stage', 'stage')}{th('Price', 'price')}{th('Closing', 'closing')}
+                  <th>Memo</th><th>Checklist</th><th>Next task · Last activity</th><th />
                 </tr>
               </thead>
               <tbody>
@@ -233,6 +243,13 @@ export default function DealDatabase({ rows, onOpen, onNew, onSave, onReorder, s
       )}
     </>
   );
+}
+
+/** Left edge on rows that need attention: red when overdue, amber when due within a week */
+function edge(d: Deal, today: Date) {
+  const a = alertsFor(d, today);
+  if (!a.length) return '';
+  return a.some(x => /Overdue|Ended/.test(x)) ? 'edge-red' : 'edge-amber';
 }
 
 function dtcPill(d: Deal, today: Date) {
@@ -261,7 +278,7 @@ function NextTaskCell({ d, today }: { d: Deal; today: Date }) {
   return (
     <>
       <b className={n.late ? 'late' : ''}>{text}</b>
-      <div className="muted">{n.owner}{n.due ? `${n.owner ? ' · ' : ''}${n.late ? 'was due ' : 'due '}${usDate(n.due)}` : ''}</div>
+      <div className="sub2">{n.owner}{n.due ? `${n.owner ? ' · ' : ''}${n.late ? 'was due ' : 'due '}${usDate(n.due)}` : ''}</div>
     </>
   );
 }
@@ -279,7 +296,7 @@ function Row({ r, today, onOpen, onMemo, drag }: {
   const z = zillow(d.address);
   return (
     <tr
-      className={`${drag?.dragging ? 'dragging' : ''} ${drag?.over ? 'dropto' : ''}`}
+      className={`${drag?.dragging ? 'dragging' : ''} ${drag?.over ? 'dropto' : ''} ${edge(d, today)}`}
       draggable={!!drag}
       onDragStart={drag ? e => { e.dataTransfer.effectAllowed = 'move'; drag.start(); } : undefined}
       onDragEnd={drag?.end}
@@ -287,39 +304,47 @@ function Row({ r, today, onOpen, onMemo, drag }: {
       onDrop={drag ? e => { e.preventDefault(); drag.drop(); } : undefined}
       onClick={() => onOpen(r.id)}
     >
-      <td className="grip" onClick={e => e.stopPropagation()} title={drag ? 'Drag to reorder' : 'Clear the column sort to reorder'}>⠿</td>
-      <td className="addr">{d.address || '—'}</td>
-      <td><StageBadge stage={d.stage} /></td>
-      <td><TypeBadge t={d.deal_type} /></td>
-      <td className="price">{money(d.contract_price)}</td>
-      <td className="small">
-        {d.seller_name || d.owner_name || '—'}
-        {d.phone && <div><a href={`tel:${d.phone}`} onClick={e => e.stopPropagation()} className="nowrap">{d.phone}</a></div>}
-      </td>
-      <td className="small nowrap"><b>{d.closing_date || '—'}</b><div className="muted">{d.signing_date ? `signed ${d.signing_date}` : ''}</div></td>
-      <td>{dtcPill(d, today)}</td>
-      <td style={{ textAlign: 'center' }} className="nowrap">
-        {moc !== null ? <span style={{ fontWeight: 700, color: moc > 30 ? 'var(--red)' : moc > 14 ? 'var(--amber)' : 'var(--green)' }}>{moc}d</span> : <span className="muted">—</span>}
-      </td>
-      <td style={{ textAlign: 'center' }} onClick={e => e.stopPropagation()}>
-        <button className={`memo ${d.memo_filed === 'Yes' ? 'y' : 'n'}`} onClick={() => onMemo(r)}>{d.memo_filed === 'Yes' ? '✓ Filed' : '✕ No'}</button>
-      </td>
-      <td className="small">{d.lead_source || '—'}</td>
+      <td className="grip" onClick={e => e.stopPropagation()} title={drag ? 'Drag to reorder' : 'Clear the sort to reorder'}>⠿</td>
       <td>
+        <div className="addr">{d.address || '—'}</div>
+        <div className="sub2">
+          {d.seller_name || d.owner_name || '—'}
+          {d.phone && <> · <a href={`tel:${d.phone}`} onClick={e => e.stopPropagation()} className="nowrap">{d.phone}</a></>}
+        </div>
+      </td>
+      <td>
+        <div className="nowrap"><StageBadge stage={d.stage} /> <TypeBadge t={d.deal_type} /></div>
+        <div className="sub2">{d.lead_source || 'No source'}</div>
+      </td>
+      <td className="price">{money(d.contract_price)}</td>
+      <td className="nowrap">
+        <div><b className="num">{d.closing_date ? usDate(d.closing_date) : 'No date'}</b> {dtcPill(d, today)}</div>
+        <div className="sub2">
+          {d.signing_date ? <>signed {usDate(d.signing_date)}</> : 'not signed'}
+          {moc !== null && <> · <span style={{ fontWeight: 700, color: moc > 30 ? 'var(--red)' : moc > 14 ? 'var(--amber)' : 'var(--green)' }}>{moc}d</span> under contract</>}
+        </div>
+      </td>
+      <td onClick={e => e.stopPropagation()}>
+        <button className={`memo ${d.memo_filed === 'Yes' ? 'y' : 'n'}`} onClick={() => onMemo(r)} title="Click to change">{d.memo_filed === 'Yes' ? '✓ Filed' : '✕ No'}</button>
+      </td>
+      <td>
+        <div className="prog" title={`${cl.done} of ${cl.total} checklist items done`}>
+          <span className="bar"><i style={{ width: `${cl.total ? (cl.done / cl.total) * 100 : 0}%`, background: allDone ? 'var(--green)' : cl.late.length ? 'var(--red)' : undefined }} /></span>
+          <span className="num">{cl.total ? `${cl.done}/${cl.total}` : '—'}</span>
+        </div>
         {onBoard && (
-          <div className="clbx">
-            {Object.values(cl.byOwner).filter(b => b.total).map(b => (
-              <span key={b.owner} className={`own ${b.done === b.total ? 'full' : b.late ? 'late' : ''}`} title={`${b.owner}: ${b.done} of ${b.total} done${b.late ? ` · ${b.late} overdue` : ''}`}>
-                {b.owner === 'Acquisition' ? 'Acq' : b.owner} {b.done}/{b.total}
+          <div className="sub2 nowrap">
+            {Object.values(cl.byOwner).filter(b => b.total).map((b, i) => (
+              <span key={b.owner} className={b.done === b.total ? 'okc' : b.late ? 'late' : ''} title={`${b.owner}: ${b.done} of ${b.total} done${b.late ? ` · ${b.late} overdue` : ''}`}>
+                {i ? ' · ' : ''}{b.owner === 'Acquisition' ? 'Acq' : b.owner} {b.done}/{b.total}
               </span>
             ))}
           </div>
         )}
-        <span className={`clprog ${allDone ? 'all' : ''}`}>{allDone ? '✅' : '📋'} {cl.total ? `${cl.done}/${cl.total}` : '—'}</span>
       </td>
-      <td className="small next" style={{ minWidth: 160 }}>
+      <td className="next">
         <NextTaskCell d={d} today={today} />
-        <div style={{ marginTop: 3 }} className="muted">Last activity: <LastActivity d={d} today={today} /></div>
+        <div className="sub2">Last: <LastActivity d={d} today={today} /></div>
       </td>
       <td className="links" onClick={e => e.stopPropagation()}>
         {drive && <a href={drive} target="_blank" rel="noreferrer" title="Google Drive">📁</a>}
