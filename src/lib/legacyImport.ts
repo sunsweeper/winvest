@@ -75,7 +75,7 @@ export function planImport(file: LegacyExport): ImportPlan {
     records.push({ collection: 'settings', id: c, data: { names: list } });
   }
   if (file.report_settings && typeof file.report_settings === 'object') {
-    records.push({ collection: 'settings', id: 'report_settings', data: file.report_settings as Record<string, unknown> });
+    records.push({ collection: 'monthly', id: '__report_settings', data: file.report_settings as Record<string, unknown> });
   }
 
   const known = new Set(['exported_at', 'deals', 'deleted_deals', 'va_kpi_deleted', 'acq_kpi_deleted', 'report_settings', ...LIST_COLLECTIONS, ...KEYED_COLLECTIONS, ...NAME_LISTS]);

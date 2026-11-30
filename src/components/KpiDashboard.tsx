@@ -68,11 +68,13 @@ const LADDER_TIPS: Record<string, string> = {
 const NEG_KEYS = ['dealExpensesPaid', 'partnerSplits', 'otherPayouts', 'teamComp', 'marketing', 'businessExp'];
 
 export default function KpiDashboard({ rows, me, update, onOpen, say }: { rows: DealRow[]; me: Me; update: UpdateDeal; onOpen: (id: string) => void; say: (m: string) => void }) {
-  const monthlyC = useCollection('monthly'), loansC = useCollection('winfin'), channelsC = useCollection('channels'), recurringC = useCollection('recurring');
+  const monthlyC = useCollection('monthly'), loansC = useCollection('winfin'), channelsC = useCollection('channels'), recurringC = useCollection('recurring'), settingsC = useCollection('settings');
   const deals = useMemo(() => rows.map(r => r.data as Any), [rows]);
   const monthlyAll = useMemo(() => Object.fromEntries(monthlyC.items.map(({ id, ...d }) => [id, d])) as Record<string, Any>, [monthlyC.items]);
   const monthly = useMemo(() => Object.fromEntries(Object.entries(monthlyAll).filter(([k]) => isMonthKey(k))), [monthlyAll]);
-  const settings = useMemo(() => (monthlyAll[SETTINGS_ID] || {}) as MS.ReportSettings & Any, [monthlyAll]);
+  // Older imports put the report settings in settings/report_settings; read them there until they are saved here
+  const legacySettings = settingsC.items.find(x => x.id === 'report_settings');
+  const settings = useMemo(() => (monthlyAll[SETTINGS_ID] || (legacySettings ? { ...legacySettings, id: undefined } : {})) as MS.ReportSettings & Any, [monthlyAll, legacySettings]);
   const loans = loansC.items as Any[];
   const channels = useMemo(() => [...channelsC.items].sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true })).map(c => String(c.value || '')).filter(Boolean), [channelsC.items]);
   const rules = recurringC.items as unknown as RC.RecurringRule[];

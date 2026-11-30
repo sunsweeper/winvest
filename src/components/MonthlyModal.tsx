@@ -32,9 +32,10 @@ export interface MonthlyModalProps {
 }
 
 export default function MonthlyModal(p: MonthlyModalProps) {
-  const editing = p.month;
+  const editing = p.month || (p.monthly[p.presetMonth || thisMonth()] ? (p.presetMonth || thisMonth()) : null);
   const startMonth = p.month || p.presetMonth || thisMonth();
-  const startData: Any = p.monthly[startMonth] && (p.month || p.presetMonth) ? p.monthly[startMonth] : {};
+  // Always open the month's saved report if it has one, so saving never blanks it
+  const startData: Any = p.monthly[startMonth] || {};
   const isNewStart = !p.monthly[startMonth];
   const [month, setMonth] = useState(startMonth);
   const [ch, setCh] = useState<ChVals>(() => Object.fromEntries(Object.entries((startData.channels || {}) as Record<string, Any>).map(([c, v]) => [c, Object.fromEntries(CH_FIELDS.map(f => [f, str(v && v[f])]))])));
@@ -108,7 +109,12 @@ export default function MonthlyModal(p: MonthlyModalProps) {
 
   async function save() {
     if (!okMonth) return p.say('Select a month');
+    // A month that already has a report other than the one loaded here would be replaced: ask first
+    if (month !== startMonth && p.monthly[month] && !(await confirm({ title: `Replace the ${month} report?`, ok: 'Replace it', danger: true,
+      body: `${month} already has a saved report. Saving puts this form's numbers in its place. To change that month instead, close this and open its report.` }))) return;
     const channelData: Any = {};
+    // Channels removed from the list keep their saved numbers in this month
+    Object.entries(((p.monthly[month] || {}).channels || {}) as Record<string, Any>).forEach(([c, v]) => { if (!p.channels.includes(c)) channelData[c] = v; });
     p.channels.forEach(c => { const v = ch[c] || {}; channelData[c] = Object.fromEntries(CH_FIELDS.map(f => [f, +v[f] || 0])); });
     // "Repeat this expense every month" makes a recurring rule starting this month
     const made: RC.RecurringRule[] = [];
