@@ -308,3 +308,7 @@ table.tk.lite { min-width: 900px; }
 .stagerow select { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: #fff; font-weight: 600; }
 .sub2 a { text-decoration: none; }
 .sub2 a:hover { text-decoration: underline; }
+/* Rows tinted with their stage colour (same colours as the stage chips above the list) */
+.tk tbody tr.tinted { background: color-mix(in srgb, var(--st) 11%, #fff); }
+.tk tbody tr.tinted:hover { background: color-mix(in srgb, var(--st) 18%, #fff); }
+.tk tbody tr.tinted td { border-top-color: color-mix(in srgb, var(--st) 20%, #fff); }

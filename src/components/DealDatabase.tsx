@@ -194,7 +194,7 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
               <th>Source</th></tr></thead>
             <tbody>
               {shown.map(({ id, data: d }) => (
-                <tr key={id} onClick={() => onOpen(id)}>
+                <tr key={id} className="tinted" onClick={() => onOpen(id)} style={{ ['--st' as string]: STAGES[String(d.stage)]?.color || 'transparent' }}>
                   <td className="addr">{d.address || '—'}</td>
                   <td><TypeBadge t={d.deal_type} /></td>
                   <td className="small">{d.seller_name || d.owner_name || '—'}</td>
@@ -300,13 +300,14 @@ function Row({ r, today, onOpen, onMemo, drag }: {
   const z = zillow(d.address);
   return (
     <tr
-      className={`${drag?.dragging ? 'dragging' : ''} ${drag?.over ? 'dropto' : ''} ${edge(d, today)}`}
+      className={`tinted ${drag?.dragging ? 'dragging' : ''} ${drag?.over ? 'dropto' : ''} ${edge(d, today)}`}
       draggable={!!drag}
       onDragStart={drag ? e => { e.dataTransfer.effectAllowed = 'move'; drag.start(); } : undefined}
       onDragEnd={drag?.end}
       onDragOver={drag ? e => { e.preventDefault(); drag.over_(); } : undefined}
       onDrop={drag ? e => { e.preventDefault(); drag.drop(); } : undefined}
       onClick={() => onOpen(r.id)}
+      style={{ ['--st' as string]: STAGES[String(d.stage)]?.color || 'transparent' }}
     >
       <td className="grip" onClick={e => e.stopPropagation()} title={drag ? 'Drag to reorder' : 'Clear the sort to reorder'}>⠿</td>
       <td>
