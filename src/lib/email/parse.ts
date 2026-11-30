@@ -181,7 +181,12 @@ export async function parseRawEmail(raw: ArrayBuffer | Uint8Array, depth = 0): P
     out.unshift({
       ...base,
       // Two people forwarding the same email give the same key, so it is filed once
-      dedupKey: 'fwd:' + sha256([fwd.fromAddress, origSubject.toLowerCase(), clean(fwd.body).slice(0, 1000).toLowerCase()].join('|')),
+      // Includes the original date, the whole body and the files, so a later email with the same
+      // wording (e.g. "updated contract attached") is not mistaken for this one
+      dedupKey: 'fwd:' + sha256([
+        fwd.fromAddress, origSubject.toLowerCase(), clean(fwd.date).toLowerCase(), clean(fwd.body).toLowerCase(),
+        realFiles.map(f => f.sha256).sort().join(','),
+      ].join('|')),
       subject: origSubject,
       fromName: fwd.fromName, fromAddress: fwd.fromAddress,
       toText: fwd.to || base.toText, ccText: fwd.cc,

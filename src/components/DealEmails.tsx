@@ -73,8 +73,11 @@ export default function DealEmails({ dealId, rows, me, onOpenDeal, say }: {
 
   const loadFailed = useCallback(async () => {
     if (!isAdmin || dealId) return;
-    const { data } = await supabase.from('email_inbound').select('id, received_at, envelope_from, envelope_to, error')
-      .eq('status', 'error').order('received_at', { ascending: false }).limit(20);
+    // Failed, or stored but never filed (the app couldn't be reached right after the upload)
+    const stale = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const { data } = await supabase.from('email_inbound').select('id, received_at, envelope_from, envelope_to, error, status')
+      .or(`status.eq.error,and(status.eq.receiving,received_at.lt.${stale})`)
+      .not('raw_path', 'is', null).order('received_at', { ascending: false }).limit(20);
     setFailed((data || []) as Failed[]);
   }, [supabase, isAdmin, dealId]);
   useEffect(() => { loadFailed(); }, [loadFailed]);
@@ -128,7 +131,7 @@ export default function DealEmails({ dealId, rows, me, onOpenDeal, say }: {
           {failed.map(f => (
             <div key={f.id} className="small" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
               <span>{fmtDate(new Date(f.received_at))} · from {f.envelope_from} to {f.envelope_to}</span>
-              <span className="muted">{f.error}</span>
+              <span className="muted">{f.error || 'Not filed yet'}</span>
               <button type="button" className="btn sm" onClick={() => retry(f.id)}>Try again</button>
             </div>
           ))}
