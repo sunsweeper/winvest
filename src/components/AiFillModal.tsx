@@ -1,7 +1,7 @@
 'use client';
 // "🤖 AI Auto-Fill from Text" (from the old tracker): paste an email, notes or a contract summary, review what the
 // AI found, then fill the deal form. Nothing is saved until the person presses Save Deal.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AI_FIELDS, MAX_TEXT } from '@/lib/aiFill';
 import { usDate } from '@/lib/dealModel';
 
@@ -15,6 +15,12 @@ export default function AiFillModal({ current, onApply, onClose }: {
   const [err, setErr] = useState('');
   const [found, setFound] = useState<Record<string, string> | null>(null);
   const [skip, setSkip] = useState<Set<string>>(new Set());
+  // Escape closes only this dialog: caught first (capture) so the deal panel's own Escape handler never sees it
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); onClose(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
 
   const parse = async () => {
     if (!text.trim()) { setErr('Paste some text first'); return; }
