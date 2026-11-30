@@ -6,6 +6,7 @@ import {
   withStageChange, usDate, type Deal,
 } from '@/lib/dealModel';
 import type { DealRow, Me } from './TrackerApp';
+import AiFillModal from './AiFillModal';
 
 type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
 
@@ -95,6 +96,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
   const [confirmDel, setConfirmDel] = useState(false);
   const [ptab, setPtab] = useState<'details' | 'checklist' | 'notes' | 'history'>('details');
   const [showDone, setShowDone] = useState<Record<string, boolean>>({});
+  const [aiOpen, setAiOpen] = useState(false);
   const [lists, setLists] = useState<{ acq: string[]; title: string[]; sources: string[] }>({ acq: [], title: [], sources: DEFAULT_SOURCES });
   const [history, setHistory] = useState<{ changed_at: string; action: string; who: string }[]>([]);
 
@@ -260,9 +262,11 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
           {!isNew && me.role === 'admin' && (confirmDel
             ? <><span className="err" style={{ alignSelf: 'center' }}>Delete this deal for everyone?</span><button className="btn danger" onClick={del} disabled={busy}>Yes, delete</button><button className="btn" onClick={() => setConfirmDel(false)}>Keep it</button></>
             : <button className="btn danger" onClick={() => setConfirmDel(true)} style={{ marginRight: 'auto' }}>Delete</button>)}
+          <button className="btn" onClick={() => setAiOpen(true)} title="Fill fields from pasted text">AI Fill</button>
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save Deal'}</button>
         </div>
+        {aiOpen && <AiFillModal current={d} onApply={vals => { setD(x => ({ ...x, ...vals })); say('Fields filled ✓ — review and save'); }} onClose={() => setAiOpen(false)} />}
         <datalist id="sources">{lists.sources.map(s => <option key={s} value={s} />)}</datalist>
         <datalist id="acq">{lists.acq.map(s => <option key={s} value={s} />)}</datalist>
         <datalist id="title">{lists.title.map(s => <option key={s} value={s} />)}</datalist>

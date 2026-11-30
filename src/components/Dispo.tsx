@@ -10,6 +10,7 @@ import { useCollection, newId } from '@/lib/useCollection';
 import { LgModal, ChecklistBody, ContactModal, DtcPill, LastActivity, StageBadgeLg, TypeBadgeLg, trunc, useAsk, type UpdateDeal } from './DealTools';
 import { useConfirm } from './TeamKpi';
 import { safeUrl } from './ui';
+import DispoMap from './DispoMap';
 import type { DealRow, Me } from './TrackerApp';
 
 type D = Deal & Record<string, any>;
@@ -90,7 +91,10 @@ export default function Dispo({ rows, me, update, onOpen, say }: { rows: DealRow
           : <Cards all={all} q={q} update={update} onOpen={onOpen} onMk={setMk} onHit={(dealId, itemId) => setHit({ dealId, itemId })} say={say} />}
       </>}
       {sub === 'hitlist' && <HitList all={all} onHit={(dealId, itemId) => setHit({ dealId, itemId })} />}
-      {sub === 'territory' && <Territory all={all} onDrill={k => { setQ(k); setSub('board'); }} />}
+      {sub === 'territory' && <>
+        <DispoMap all={all} q={q} money={money} update={update} onOpen={onOpen} onMk={setMk} onDrill={setQ} say={say} />
+        <Territory all={all} onDrill={k => { setQ(k); setSub('board'); }} />
+      </>}
       {sub === 'buyers' && <Buyers deals={rows.map(r => r.data as D)} money={money} onOpen={onOpen} />}
 
       {hit && <HitModal all={all} byId={byId} dealId={hit.dealId} itemId={hit.itemId} update={update} onClose={() => setHit(null)} confirm={confirm} say={say} />}
