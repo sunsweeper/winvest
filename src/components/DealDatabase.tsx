@@ -7,6 +7,8 @@ import {
 import type { DealRow } from './TrackerApp';
 
 type SortKey = 'address' | 'stage' | 'type' | 'price' | 'closing' | 'dtc' | 'moc' | 'source';
+const SORT_NAMES: Record<SortKey, string> = { address: 'address', stage: 'stage', type: 'type', price: 'price', closing: 'closing date', dtc: 'days to close', moc: 'time under contract', source: 'lead source' };
+const SORT_OPTS = new Set(['address:1', 'stage:1', 'type:1', 'price:-1', 'price:1', 'closing:1', 'dtc:1', 'moc:-1', 'source:1']);
 const STAGE_SORT = ['ATTENTION', 'PENDING', 'PENDING PHOTOS', 'HOT', 'WARM', 'COLD', 'MLS'];
 
 const startOfToday = () => { const t = new Date(); t.setHours(0, 0, 0, 0); return t; };
@@ -145,7 +147,9 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
             <option value="dtc:1">Sort: days to close</option>
             <option value="moc:-1">Sort: longest under contract</option>
             <option value="source:1">Sort: lead source</option>
+            {sort && !SORT_OPTS.has(`${sort.k}:${sort.dir}`) && <option value={`${sort.k}:${sort.dir}`}>Sort: {SORT_NAMES[sort.k]} (reversed)</option>}
           </select>
+          {sort && <button className="btn" onClick={() => setSort({ k: sort.k, dir: sort.dir === 1 ? -1 : 1 })} title="Reverse the order" aria-label="Reverse sort order">⇅</button>}
         </div>
       </div>
 
