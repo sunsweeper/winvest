@@ -6,10 +6,26 @@ import {
 } from '@/lib/dealModel';
 import type { DealRow } from './TrackerApp';
 
-type SortKey = 'address' | 'stage' | 'type' | 'price' | 'closing' | 'dtc' | 'moc' | 'source';
-const SORT_NAMES: Record<SortKey, string> = { address: 'address', stage: 'stage', type: 'type', price: 'price', closing: 'closing date', dtc: 'days to close', moc: 'time under contract', source: 'lead source' };
-const SORT_OPTS = new Set(['address:1', 'stage:1', 'type:1', 'price:-1', 'price:1', 'closing:1', 'dtc:1', 'moc:-1', 'source:1']);
+type SortKey = 'urgent' | 'address' | 'stage' | 'type' | 'price' | 'closing' | 'dtc' | 'moc' | 'source';
+const SORT_NAMES: Record<SortKey, string> = { urgent: 'needs attention first', address: 'address', stage: 'stage', type: 'type', price: 'price', closing: 'closing date', dtc: 'days to close', moc: 'time under contract', source: 'lead source' };
+const SORT_OPTS = new Set(['urgent:1', 'address:1', 'stage:1', 'type:1', 'price:-1', 'price:1', 'closing:1', 'dtc:1', 'moc:-1', 'source:1']);
 const STAGE_SORT = ['ATTENTION', 'PENDING', 'PENDING PHOTOS', 'HOT', 'WARM', 'COLD', 'MLS'];
+
+/** How urgent a deal is: [tier, tiebreak], lower first. Tiers: closing overdue (most overdue first), closing today,
+ *  closing within 7 days (soonest first), inspection ended (most overdue first), inspection today, inspection within
+ *  7 days. Same rules as the "need attention" list; deals without an alert get tier 99 and keep their order. */
+function urgency(d: Deal, today: Date): [number, number] {
+  if (!alertsFor(d, today).length) return [99, 0];
+  const c = d.closing_date ? daysUntil(d.closing_date, today) : null;
+  const i = d.inspection_end_date ? daysUntil(d.inspection_end_date, today) : null;
+  if (c !== null && c < 0) return [0, c];
+  if (c === 0) return [1, 0];
+  if (c !== null && c <= 7) return [2, c];
+  if (i !== null && i < 0) return [3, i];
+  if (i === 0) return [4, 0];
+  if (i !== null && i <= 7) return [5, i];
+  return [99, 0];
+}
 
 const startOfToday = () => { const t = new Date(); t.setHours(0, 0, 0, 0); return t; };
 const addrNum = (a?: string) => { const m = /^\s*(\d+)/.exec(a || ''); return m ? +m[1] : Number.MAX_SAFE_INTEGER; };
@@ -38,7 +54,7 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [stage, setStage] = useState('');
-  const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 } | null>(null);
+  const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 } | null>({ k: 'urgent', dir: 1 });   // most urgent first by default
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [showAlerts, setShowAlerts] = useState(false);
@@ -75,9 +91,14 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
   if (ql) shown = shown.filter(r => [r.data.address, r.data.seller_name || r.data.owner_name, r.data.phone, r.data.notes].join(' ').toLowerCase().includes(ql));
   shown = stage ? shown.filter(r => r.data.stage === stage) : shown.filter(r => !DB_HIDDEN_STAGES.has(String(r.data.stage || '')));
   if (type) shown = shown.filter(r => String(r.data.deal_type || '').includes(type));
-  if (sort) {
+  if (sort?.k === 'urgent') {
+    const pos = new Map(shown.map((r, n) => [r.id, n]));
+    const u = new Map(shown.map(r => [r.id, urgency(r.data, today)]));
+    shown = [...shown].sort((a, b) => { const x = u.get(a.id)!, y = u.get(b.id)!; return x[0] - y[0] || x[1] - y[1] || pos.get(a.id)! - pos.get(b.id)!; });
+  } else if (sort) {
     const key = (d: Deal): number | string => {
       switch (sort.k) {
+        case 'urgent': return 0;
         case 'address': return addrNum(d.address);
         case 'stage': { const i = STAGE_SORT.indexOf(String(d.stage)); return i < 0 ? 99 : i; }
         case 'type': { const i = DEAL_TYPES.indexOf(String(d.deal_type)); return i < 0 ? 99 : i; }
@@ -137,6 +158,7 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
             {DEAL_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
           <select aria-label="Sort by" value={sort ? `${sort.k}:${sort.dir}` : ''} onChange={e => { const [k, dir] = e.target.value.split(':'); setSort(k ? { k: k as SortKey, dir: Number(dir) as 1 | -1 } : null); }}>
+            <option value="urgent:1">Sort: needs attention first</option>
             <option value="">Sort: my order (drag rows)</option>
             <option value="address:1">Sort: address</option>
             <option value="stage:1">Sort: stage</option>
@@ -149,7 +171,7 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
             <option value="source:1">Sort: lead source</option>
             {sort && !SORT_OPTS.has(`${sort.k}:${sort.dir}`) && <option value={`${sort.k}:${sort.dir}`}>Sort: {SORT_NAMES[sort.k]} (reversed)</option>}
           </select>
-          {sort && <button className="btn" onClick={() => setSort({ k: sort.k, dir: sort.dir === 1 ? -1 : 1 })} title="Reverse the order" aria-label="Reverse sort order">⇅</button>}
+          {sort && sort.k !== 'urgent' && <button className="btn" onClick={() => setSort({ k: sort.k, dir: sort.dir === 1 ? -1 : 1 })} title="Reverse the order" aria-label="Reverse sort order">⇅</button>}
         </div>
       </div>
 
@@ -309,7 +331,7 @@ function Row({ r, today, onOpen, onMemo, drag }: {
       onClick={() => onOpen(r.id)}
       style={{ ['--st' as string]: STAGE_ROW[String(d.stage)] || '#fff' }}
     >
-      <td className="grip" onClick={e => e.stopPropagation()} title={drag ? 'Drag to reorder' : 'Clear the sort to reorder'}>⠿</td>
+      <td className="grip" onClick={e => e.stopPropagation()} title={drag ? 'Drag to reorder' : 'Choose "Sort: my order" to drag rows'}>⠿</td>
       <td>
         <div className="addr">{d.address || '—'}</div>
         <div className="sub2">
