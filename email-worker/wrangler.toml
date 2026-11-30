@@ -1,0 +1,8 @@
+# Optional: deploy with `npx wrangler deploy` from this folder instead of pasting worker.js
+# into the Cloudflare dashboard. Secrets: `npx wrangler secret put INBOUND_EMAIL_SECRET`.
+name = "winvest-deal-email"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+APP_URL = "https://REPLACE-WITH-YOUR-APP-DOMAIN"

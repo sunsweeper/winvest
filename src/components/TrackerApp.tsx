@@ -12,6 +12,7 @@ import TcTracker from './TcTracker';
 import { VaKpi, AcqKpi } from './TeamKpi';
 import WinFin from './WinFin';
 import Dispo from './Dispo';
+import DealEmails from './DealEmails';
 import { onTcTracker } from '@/lib/tc';
 
 export interface Me { id: string; name: string; role: 'admin' | 'user' }
@@ -19,7 +20,7 @@ export interface DealRow { id: string; data: Deal; sort_order: number | null; up
 
 const TABS: [string, string][] = [
   ['db', '📁 Deal Database'], ['tc', '📋 TC Tracker'], ['dispo', '🗺 Dispo'], ['vendors', '📞 Vendors'],
-  ['platforms', '🔐 Platforms'], ['va', '📞 VA KPI'], ['jracq', '🎯 Jr Acq KPI'], ['winfin', '🏦 WinFin'], ['kpi', '📊 KPI Dashboard'],
+  ['mail', '📧 Emails'], ['platforms', '🔐 Platforms'], ['va', '📞 VA KPI'], ['jracq', '🎯 Jr Acq KPI'], ['winfin', '🏦 WinFin'], ['kpi', '📊 KPI Dashboard'],
 ];
 /** Tabs only admins can open (the database enforces this too) */
 const ADMIN_TABS = new Set(['platforms', 'winfin', 'kpi']);
@@ -188,6 +189,13 @@ export default function TrackerApp({ me }: { me: Me }) {
         ) : tab === 'dispo' ? (
           loaded ? <Dispo rows={rows} me={me} update={updateDeal} onOpen={id => setOpenId(id)} say={say} />
                  : <div className="empty">Loading deals…</div>
+        ) : tab === 'mail' ? (
+          <div className="panel">
+            <div className="head" style={{ marginBottom: 10 }}>
+              <div><h1>Deal Emails</h1><div className="sub">Every email CC’d or forwarded to a deal’s address. Open a deal to see its address.</div></div>
+            </div>
+            <DealEmails rows={rows} me={me} onOpenDeal={id => setOpenId(id)} say={say} />
+          </div>
         ) : tab === 'vendors' ? (
           <Vendors me={me} say={say} />
         ) : tab === 'platforms' ? (
@@ -209,6 +217,7 @@ export default function TrackerApp({ me }: { me: Me }) {
         <DealPanel
           key={openId ?? 'new'}
           row={openRow}
+          rows={rows}
           me={me}
           onClose={() => setOpenId(undefined)}
           onSave={saveDeal}
