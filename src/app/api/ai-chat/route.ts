@@ -8,6 +8,7 @@ export const maxDuration = 120;
 // Read-only "Ask about your deals" chat. The deals come from the database as the signed-in person
 // (row-level security applies), so each person's chat only ever sees what they can see in the app.
 const MAX_TURNS = 20, MAX_CHARS = 4000;
+const MODEL = 'claude-sonnet-5-5';
 
 const json = (body: unknown, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
   if (!messages.length || messages[messages.length - 1].role !== 'user') return json({ error: 'Type a question first.' }, 400);
   while (messages.length && messages[0].role !== 'user') messages.shift();
 
+  const t0 = Date.now();
   const isAdmin = me.role === 'admin';
   const db = await createClient();
   const [deals, money] = await Promise.all([
@@ -34,6 +36,7 @@ export async function POST(req: Request) {
   if (deals.error || money.error) return json({ error: 'Could not load the deals. Try again.' }, 500);
   const moneyBy = Object.fromEntries(((money.data || []) as { deal_id: string; data: Record<string, unknown> }[]).map(x => [x.deal_id, x.data]));
   const data = dealsForChat(((deals.data || []) as { id: string; data: Record<string, unknown> }[]).map(r => ({ ...r.data, id: r.id })), moneyBy, isAdmin);
+  const tDb = Date.now() - t0;
   const today = new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
   const system = `You answer questions about a real estate wholesaling company's deals, for a team member using their deal tracker.
@@ -49,19 +52,25 @@ Today is ${today} (Central time).`;
     async start(ctrl) {
       try {
         const s = client.messages.stream({
-          model: 'claude-opus-5-5',
+          model: MODEL,
           max_tokens: 4000,
-          output_config: { effort: 'medium' },
+          output_config: { effort: 'low' },   // fast answers; it still thinks briefly when a question needs it
           system: [
             { type: 'text', text: system },
             { type: 'text', text: `<deals count="${(deals.data || []).length}">\n${data}\n</deals>`, cache_control: { type: 'ephemeral' } },
           ],
           messages,
         });
+        let tFirst = 0;
         for await (const ev of s) {
-          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') ctrl.enqueue(enc.encode(ev.delta.text));
+          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') {
+            if (!tFirst) tFirst = Date.now() - t0;
+            ctrl.enqueue(enc.encode(ev.delta.text));
+          }
         }
         const final = await s.finalMessage();
+        const u = final.usage;
+        console.log(`[ai-chat] model=${MODEL} admin=${isAdmin} db_ms=${tDb} first_text_ms=${tFirst} total_ms=${Date.now() - t0} in=${u.input_tokens} cache_read=${u.cache_read_input_tokens ?? 0} cache_write=${u.cache_creation_input_tokens ?? 0} out=${u.output_tokens}`);
         if (final.stop_reason === 'refusal') ctrl.enqueue(enc.encode('\n\nSorry, I can’t answer that one.'));
         if (final.stop_reason === 'max_tokens') ctrl.enqueue(enc.encode('\n\n(Answer cut short. Ask a narrower question.)'));
       } catch (e) {

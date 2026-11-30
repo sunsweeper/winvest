@@ -7,14 +7,19 @@ type Obj = Record<string, unknown>;
 
 // Bulky or useless for questions: checklists, links, internal ids, sync stamps.
 const DROP = new Set(['cl', 'tc_checklist', 'google_drive', 'acq_rep_id', 'lead_source_id', 'checklist_tracking_from',
-  'id', 'intake', 'geo_lat', 'geo_lng', 'geo_approx', 'hit_list_ids', 'sort_order']);
+  'id', 'intake', 'geo_lat', 'geo_lng', 'geo_approx', 'hit_list_ids', 'sort_order', 'tc_history', 'dispo_history', 'updated_at']);
 // Shown to admins only (spending on a deal).
 const ADMIN_ONLY = new Set<string>([...MONEY_KEYS, 'expenses']);
-const MAX_NOTE = 1500;
+const MAX_NOTE = 400;
+const ISO = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}/;
 
 function clean(v: unknown): unknown {
   if (v === null || v === undefined || v === '') return undefined;
-  if (typeof v === 'string') return v.length > MAX_NOTE ? v.slice(0, MAX_NOTE) + '…' : v;
+  if (typeof v === 'string') {
+    const iso = v.match(ISO); if (iso) return iso[1];   // timestamps → dates: plenty for questions, far fewer tokens
+    const t = v.replace(/\s+/g, ' ').trim();
+    return t.length > MAX_NOTE ? t.slice(0, MAX_NOTE) + '…' : t;
+  }
   if (Array.isArray(v)) { const a = v.map(clean).filter(x => x !== undefined); return a.length ? a : undefined; }
   if (typeof v === 'object') {
     const o: Obj = {};
@@ -31,6 +36,11 @@ export function dealsForChat(deals: Obj[], money: Record<string, Obj>, isAdmin: 
     for (const [k, v] of Object.entries(src)) {
       if (DROP.has(k)) continue;
       if (!isAdmin && ADMIN_ONLY.has(k)) continue;
+      if (k === 'stage_history' && Array.isArray(v)) {   // "PENDING 2026-11-18" instead of full objects
+        const h = v.map(x => { const o = x as Obj; const at = String(o.at || '').slice(0, 10); return o.stage ? `${o.stage}${at ? ' ' + at : ''}` : ''; }).filter(Boolean);
+        if (h.length) out[k] = h;
+        continue;
+      }
       const c = clean(v); if (c !== undefined) out[k] = c;
     }
     return JSON.stringify(out);
