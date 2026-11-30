@@ -6,6 +6,7 @@ import {
   withStageChange, usDate, type Deal,
 } from '@/lib/dealModel';
 import type { DealRow, Me } from './TrackerApp';
+import DealEmails from './DealEmails';
 
 type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
 
@@ -77,8 +78,10 @@ const DEAD_FIELDS: F[] = [
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const todayYmd = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
 
-export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
+export default function DealPanel({ row, rows, me, onClose, onSave, onDelete, say }: {
   row: DealRow | null;
+  /** every deal, for moving an email to another deal */
+  rows: DealRow[];
   me: Me;
   onClose: () => void;
   onSave: (d: Deal, o?: { isNew?: boolean; expectUpdatedAt?: string }) => Promise<string | null>;
@@ -201,6 +204,13 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             <h3>Notes</h3>
             <div className="fld full"><textarea id="f-notes" value={String(d.notes || '')} onChange={e => set('notes', e.target.value)} aria-label="Notes" /></div>
           </div>
+
+          {!isNew && (
+            <div className="sec">
+              <h3>📧 Emails</h3>
+              <DealEmails dealId={row!.id} rows={rows} me={me} say={say} />
+            </div>
+          )}
 
           <div className="sec">
             <h3>✅ Deal checklist</h3>
