@@ -6,6 +6,7 @@ import { ACTIVE_STAGES, pickMoney, type Deal } from '@/lib/dealModel';
 import DealDatabase from './DealDatabase';
 import DealPanel from './DealPanel';
 import AdminDialog from './AdminDialog';
+import AiChat from './AiChat';
 import Vendors from './Vendors';
 import Platforms from './Platforms';
 import TcTracker from './TcTracker';
@@ -232,6 +233,7 @@ export default function TrackerApp({ me }: { me: Me }) {
         />
       )}
       {admin && <AdminDialog me={me} onClose={() => setAdmin(false)} onImported={load} say={say} />}
+      <AiChat />
       {toast && <div className="toast" role="status">{toast}</div>}
     </>
   );
