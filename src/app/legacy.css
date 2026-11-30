@@ -879,3 +879,4 @@
 .lg .clb.late{background:#fee2e2;color:#b91c1c;border-color:#fca5a5}
 .lg .clb.todo{background:#f1f5f9;color:#94a3b8;border-color:#e2e8f0}
 .lg .clb.na{background:transparent;border-color:#eef2f7}
+.lg .dsp-pop-acts a.btn{text-decoration:none;color:var(--text)}
