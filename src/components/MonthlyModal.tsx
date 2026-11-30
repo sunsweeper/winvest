@@ -151,7 +151,7 @@ export default function MonthlyModal(p: MonthlyModalProps) {
     p.say('Deleted'); p.onClose();
   }
   async function addCh() {
-    const name = (window.prompt('New channel name:') || '').trim().toUpperCase(); // eslint-disable-line no-alert
+    const name = (window.prompt('New channel name:') || '').trim().toUpperCase();
     if (!name) return;
     if (p.channels.includes(name)) return p.say('Channel exists');
     const e = await p.addChannel(name); p.say(e || 'Channel added ✓');

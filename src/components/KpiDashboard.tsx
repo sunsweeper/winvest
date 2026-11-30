@@ -72,7 +72,7 @@ export default function KpiDashboard({ rows, me, update, onOpen, say }: { rows: 
   const deals = useMemo(() => rows.map(r => r.data as Any), [rows]);
   const monthlyAll = useMemo(() => Object.fromEntries(monthlyC.items.map(({ id, ...d }) => [id, d])) as Record<string, Any>, [monthlyC.items]);
   const monthly = useMemo(() => Object.fromEntries(Object.entries(monthlyAll).filter(([k]) => isMonthKey(k))), [monthlyAll]);
-  const settings = (monthlyAll[SETTINGS_ID] || {}) as MS.ReportSettings & Any;
+  const settings = useMemo(() => (monthlyAll[SETTINGS_ID] || {}) as MS.ReportSettings & Any, [monthlyAll]);
   const loans = loansC.items as Any[];
   const channels = useMemo(() => [...channelsC.items].sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true })).map(c => String(c.value || '')).filter(Boolean), [channelsC.items]);
   const rules = recurringC.items as unknown as RC.RecurringRule[];
