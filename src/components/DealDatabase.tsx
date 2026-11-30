@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import {
-  STAGES, STAGE_ORDER, DB_HIDDEN_STAGES, ACTIVE_STAGES, DEAL_TYPES, typeCode, daysUntil, alertsFor,
+  STAGES, STAGE_ROW, STAGE_ORDER, DB_HIDDEN_STAGES, ACTIVE_STAGES, DEAL_TYPES, typeCode, daysUntil, alertsFor,
   checklistSummary, stageLabel, nextTask, activityAge, agoText, usDate, phaseOf, type Deal,
 } from '@/lib/dealModel';
 import type { DealRow } from './TrackerApp';
@@ -162,7 +162,7 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
             const st = STAGES[s], on = stage === s;
             return (
               <button key={s} className={`chip ${on ? 'on' : ''} ${DB_HIDDEN_STAGES.has(s) ? 'arch' : ''}`} onClick={() => setStage(on ? '' : s)}>
-                <i className="dot" style={{ background: st.color }} />{stageLabel(s)} <span className="n">{counts[s]}</span>
+                <i className="dot sw" style={{ background: STAGE_ROW[s] || st.bg, borderColor: st.color }} />{stageLabel(s)} <span className="n">{counts[s]}</span>
               </button>
             );
           })}
@@ -194,7 +194,7 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
               <th>Source</th></tr></thead>
             <tbody>
               {shown.map(({ id, data: d }) => (
-                <tr key={id} className="tinted" onClick={() => onOpen(id)} style={{ ['--st' as string]: STAGES[String(d.stage)]?.color || 'transparent' }}>
+                <tr key={id} className="tinted" onClick={() => onOpen(id)} style={{ ['--st' as string]: STAGE_ROW[String(d.stage)] || '#fff' }}>
                   <td className="addr">{d.address || '—'}</td>
                   <td><TypeBadge t={d.deal_type} /></td>
                   <td className="small">{d.seller_name || d.owner_name || '—'}</td>
@@ -307,7 +307,7 @@ function Row({ r, today, onOpen, onMemo, drag }: {
       onDragOver={drag ? e => { e.preventDefault(); drag.over_(); } : undefined}
       onDrop={drag ? e => { e.preventDefault(); drag.drop(); } : undefined}
       onClick={() => onOpen(r.id)}
-      style={{ ['--st' as string]: STAGES[String(d.stage)]?.color || 'transparent' }}
+      style={{ ['--st' as string]: STAGE_ROW[String(d.stage)] || '#fff' }}
     >
       <td className="grip" onClick={e => e.stopPropagation()} title={drag ? 'Drag to reorder' : 'Clear the sort to reorder'}>⠿</td>
       <td>

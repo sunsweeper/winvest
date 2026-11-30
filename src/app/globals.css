@@ -308,7 +308,9 @@ table.tk.lite { min-width: 900px; }
 .stagerow select { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: #fff; font-weight: 600; }
 .sub2 a { text-decoration: none; }
 .sub2 a:hover { text-decoration: underline; }
-/* Rows tinted with their stage colour (same colours as the stage chips above the list) */
-.tk tbody tr.tinted { background: color-mix(in srgb, var(--st) 11%, #fff); }
-.tk tbody tr.tinted:hover { background: color-mix(in srgb, var(--st) 18%, #fff); }
-.tk tbody tr.tinted td { border-top-color: color-mix(in srgb, var(--st) 20%, #fff); }
+/* Rows filled with their stage colour (the same swatch shown on the stage chips above the list) */
+.tk tbody tr.tinted { background: var(--st); }
+.tk tbody tr.tinted:hover { background: color-mix(in srgb, var(--st) 82%, #64748b); }
+.tk tbody tr.tinted td { border-top: 2px solid #fff; }
+.chip .dot.sw { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid; }
+.chip.on .dot.sw { border-color: #fff !important; }
