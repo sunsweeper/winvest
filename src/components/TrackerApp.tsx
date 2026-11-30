@@ -12,6 +12,7 @@ import TcTracker from './TcTracker';
 import { VaKpi, AcqKpi } from './TeamKpi';
 import WinFin from './WinFin';
 import Dispo from './Dispo';
+import KpiDashboard from './KpiDashboard';
 import { onTcTracker } from '@/lib/tc';
 
 export interface Me { id: string; name: string; role: 'admin' | 'user' }
@@ -209,6 +210,9 @@ export default function TrackerApp({ me }: { me: Me }) {
           <AcqKpi rows={rows} me={me} say={say} />
         ) : tab === 'winfin' ? (
           <WinFin rows={rows} me={me} say={say} />
+        ) : tab === 'kpi' ? (
+          loaded ? <KpiDashboard rows={rows} me={me} update={updateDeal} onOpen={id => setOpenId(id)} say={say} />
+                 : <div className="empty">Loading deals…</div>
         ) : (
           <div className="placeholder">
             <h2>{TABS.find(t => t[0] === tab)?.[1]}</h2>

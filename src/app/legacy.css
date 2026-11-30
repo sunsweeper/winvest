@@ -879,3 +879,5 @@
 .lg .clb.late{background:#fee2e2;color:#b91c1c;border-color:#fca5a5}
 .lg .clb.todo{background:#f1f5f9;color:#94a3b8;border-color:#e2e8f0}
 .lg .clb.na{background:transparent;border-color:#eef2f7}
+.lg .kpi-2col{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+@media (max-width:900px){.lg .kpi-2col{grid-template-columns:1fr}}
