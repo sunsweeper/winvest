@@ -375,10 +375,10 @@ table.tk.lite { min-width: 900px; }
 .cr-req label { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin: 8px 0 2px; }
 .cr-req .fi { width: 100%; }
 .cr-req-head { display: flex; flex-direction: column; gap: 2px; }
-.po-ico { display: inline-block; margin-left: 6px; font-size: 11px; line-height: 16px; min-width: 16px; text-align: center; border-radius: 8px; padding: 0 3px; font-weight: 700; vertical-align: 1px; cursor: help; }
-.po-todo { background: var(--amber-bg); color: var(--amber); }
-.po-sent { background: var(--blue-light); color: var(--blue); }
-.po-received { background: var(--green-bg); color: var(--green); }
+.po-ico { position: relative; display: inline-block; margin-left: 6px; font-size: 14px; line-height: 1; vertical-align: -1px; cursor: help; }
+.po-no { position: absolute; left: 50%; top: 50%; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; border: 2px solid #dc2626; border-radius: 50%; box-sizing: border-box; }
+.po-no::after { content: ''; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #dc2626; transform: rotate(-45deg); }
+.po-ok { position: absolute; right: -6px; bottom: -4px; font-size: 9px; font-weight: 800; color: #fff; background: var(--green); border-radius: 50%; width: 11px; height: 11px; line-height: 11px; text-align: center; }
 .linkish { background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; font: inherit; text-decoration: underline; }
 .cr-links ul, .cr-src ul { margin: 4px 0 0; padding-left: 18px; }
 .cr-links { margin-top: 14px; }

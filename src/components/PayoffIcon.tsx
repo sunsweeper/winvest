@@ -35,5 +35,10 @@ export function PayoffIcon({ dealId }: { dealId: string }) {
   const title = s.state === 'received' ? `Payoff received for all ${n} loan${n > 1 ? 's' : ''}/lien${n > 1 ? 's' : ''}`
     : s.state === 'sent' ? `Payoff request${n > 1 ? 's' : ''} sent (${n}), waiting for the payoff`
     : `Payoff request${n > 1 ? 's' : ''} not sent: ${n - s.sent} of ${n} still to send`;
-  return <span className={`po-ico po-${s.state}`} title={title} aria-label={title}>{s.state === 'received' ? '✓' : '✉'}</span>;
+  // 💵 = loans/liens to pay off; red no-sign on top = payoff request not sent yet; small ✓ = payoff received.
+  return (
+    <span className={`po-ico po-${s.state}`} title={title} aria-label={title} role="img">
+      💵{s.state === 'todo' && <span className="po-no" aria-hidden="true" />}{s.state === 'received' && <span className="po-ok" aria-hidden="true">✓</span>}
+    </span>
+  );
 }
