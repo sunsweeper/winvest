@@ -160,7 +160,7 @@ export default function TrackerApp({ me }: { me: Me }) {
     <>
       <header className="top">
         <div className="top-in wrap">
-          <div className="logo"><span>WALCH</span><span>VEST</span></div>
+          <div className="logo"><span>WIN</span><span>VEST</span></div>
           <div className="mode">Deal Tracker</div>
           <div className="actions">
             <span className={`livedot ${live ? '' : 'off'}`} title={live ? 'Changes from your team appear automatically' : 'Live updates are off. Reload to see the latest.'}>

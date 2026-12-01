@@ -27,7 +27,7 @@ export default function LoginPage() {
   return (
     <div className="login">
       <form className="login-card" onSubmit={signIn}>
-        <div className="logo"><span>WALCH</span><span>VEST</span></div>
+        <div className="logo"><span>WIN</span><span>VEST</span></div>
         <p>Deal Management Platform</p>
         <div className="fld">
           <label htmlFor="email">Email</label>
