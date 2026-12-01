@@ -101,3 +101,20 @@ export function buildPayoffRequest(opts: {
 /** Gmail compose link with the draft filled in (staff press Send in their own Gmail). */
 export const gmailComposeUrl = (d: { to: string; subject: string; body: string }) =>
   'https://mail.google.com/mail/?view=cm&fs=1' + `&to=${encodeURIComponent(d.to)}&su=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.body)}`;
+
+/** Where a deal stands on payoff requests, for the icon next to the address. Null = nothing to request (or not analyzed). */
+export type ReqState = { state: 'todo' | 'sent' | 'received'; total: number; sent: number; received: number };
+type MiniItem = { file: string; status?: string; description?: string };
+export function requestState(payoff: { loans?: MiniItem[]; liens?: MiniItem[] } | null | undefined, logs: Record<string, SentLog[]> | null | undefined): ReqState | null {
+  if (!payoff) return null;
+  const live = (s?: string) => s === 'open' || s === 'unknown';
+  const items = [
+    ...(payoff.loans || []).filter(l => live(l.status)),
+    ...(payoff.liens || []).filter(l => live(l.status) && !/lis pendens|foreclos/i.test(l.description || '')),
+  ];
+  if (!items.length) return null;
+  const got = (f: string) => (logs?.[f] || []).some(x => x.via === 'received');
+  const sent = items.filter(i => (logs?.[i.file] || []).length).length;
+  const received = items.filter(i => got(i.file)).length;
+  return { state: received === items.length ? 'received' : sent === items.length ? 'sent' : 'todo', total: items.length, sent, received };
+}

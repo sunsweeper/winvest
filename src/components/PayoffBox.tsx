@@ -18,8 +18,9 @@ export default function PayoffBox({ res, deal, me, onChange, working, onRun, onO
   const p = res.payoff;
   const [req, setReq] = useState<string | null>(null);
   const reqBtn = (file: string) => {
-    const sent = res.payoffRequests?.[file]?.length;
-    return <button className={`btn sm ${req === file ? 'primary' : ''}`} style={{ marginTop: 4 }} onClick={() => setReq(req === file ? null : file)}>✉ {sent ? `Request sent (${sent})` : 'Payoff request'}</button>;
+    const logs = res.payoffRequests?.[file] || [];
+    const label = logs.some(l => l.via === 'received') ? '✓ Payoff received' : logs.length ? `✉ Request sent (${logs.length})` : '✉ Payoff request';
+    return <button className={`btn sm ${req === file ? 'primary' : ''}`} style={{ marginTop: 4 }} onClick={() => setReq(req === file ? null : file)}>{label}</button>;
   };
   const draftRow = (file: string, kind: 'loan' | 'lien', holder: string, original: number | null, cols: number) => req === file && (
     <tr><td colSpan={cols}><RequestDraft file={file} kind={kind} holder={holder} original={original} res={res} deal={deal} me={me} onChange={onChange} /></td></tr>
@@ -129,7 +130,7 @@ function RequestDraft({ file, kind, holder, original, res, deal, me, onChange }:
     const { error } = await supabase.from('records').upsert({ collection: 'county_records', id: String(deal.id), data: next, updated_at: new Date().toISOString() });
     if (error) { setMsg('Could not save: ' + error.message); return; }
     onChange({ ...res, payoffRequests });
-    setMsg('Logged on this deal.');
+    setMsg(via === 'received' ? 'Marked as received.' : 'Logged on this deal.');
   }
 
   return (
@@ -146,9 +147,10 @@ function RequestDraft({ file, kind, holder, original, res, deal, me, onChange }:
         <a className="btn sm primary" href={gmailComposeUrl({ to, subject, body })} target="_blank" rel="noopener noreferrer">Open in Gmail</a>
         <button className="btn sm" onClick={() => { void navigator.clipboard?.writeText(`To: ${to}\nSubject: ${subject}\n\n${body}`); setMsg('Copied.'); }}>Copy</button>
         <button className="btn sm" onClick={() => markSent(to ? 'email' : d0.fax ? 'fax' : 'mail')}>Mark as sent</button>
+        <button className="btn sm" onClick={() => markSent('received')}>Payoff received</button>
       </div>
       {msg && <div className="small" style={{ marginTop: 4 }}>{msg}</div>}
-      {sent.length > 0 && <ul className="small muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{sent.map((s, i) => <li key={i}>Sent {new Date(s.at).toLocaleString()} by {s.by} via {s.via}{s.to ? ` to ${s.to}` : ''}</li>)}</ul>}
+      {sent.length > 0 && <ul className="small muted" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{sent.map((s, i) => <li key={i}>{s.via === 'received' ? `Payoff received, logged ${new Date(s.at).toLocaleString()} by ${s.by}` : `Sent ${new Date(s.at).toLocaleString()} by ${s.by} via ${s.via}${s.to ? ` to ${s.to}` : ''}`}</li>)}</ul>}
     </div>
   );
 }
