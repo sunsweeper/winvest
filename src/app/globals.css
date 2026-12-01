@@ -360,6 +360,18 @@ table.tk.lite { min-width: 900px; }
 .cr-kind.k-mortgage { background: var(--amber-bg); color: var(--amber); }
 .cr-kind.k-release { background: var(--green-bg); color: var(--green); }
 .cr-kind.k-deed { background: var(--blue-light); color: var(--blue); }
+.cr-payoff { border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: 8px; padding: 10px 12px; margin: 12px 0; background: #fff; }
+.cr-payoff.conf-low { border-left-color: var(--amber); }
+.cr-payoff.conf-high { border-left-color: var(--green); }
+.cr-pay-total { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 10px 0; }
+.cr-pay-total label, .cr-pay-q label { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.cr-pay-total .big { font-size: 20px; font-weight: 800; }
+.cr-pay-total .bad { color: var(--red); font-weight: 700; }
+.cr-pay-sum { font-size: 13px; line-height: 1.5; margin: 6px 0; }
+.cr-pay-q ul { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
+.cr-pay-q { margin-top: 10px; }
+.cr-table tr.muted td { color: var(--muted); }
+.linkish { background: none; border: 0; padding: 0; color: var(--blue); cursor: pointer; font: inherit; text-decoration: underline; }
 .cr-links ul, .cr-src ul { margin: 4px 0 0; padding-left: 18px; }
 .cr-links { margin-top: 14px; }
 .cr-links li { margin-bottom: 3px; }

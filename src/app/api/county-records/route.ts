@@ -31,6 +31,8 @@ export async function POST(req: Request) {
   const { data: prev } = await supabase.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle();
   const prevData = prev?.data as CountyResult | undefined;
   if (prevData?.attachments) result.attachments = prevData.attachments;
+  if (prevData?.extracted) result.extracted = prevData.extracted;
+  if (prevData?.payoff) result.payoff = prevData.payoff;
   const { error: e2 } = await supabase.from('records').upsert({ collection: 'county_records', id: dealId, data: result, updated_at: new Date().toISOString() });
   const docsReady = clerkLoginConfigured();
   if (e2) return NextResponse.json({ result, docsReady, warning: 'Pulled, but could not save: ' + e2.message });

@@ -7,6 +7,7 @@ import {
 } from '@/lib/dealModel';
 import type { DealRow, Me } from './TrackerApp';
 import AiFillModal from './AiFillModal';
+import { runPipeline } from '@/lib/county/pipeline';
 import CountyRecords from './CountyRecords';
 
 type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
@@ -140,6 +141,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
     setBusy(false);
     if (e) { setErr(e); return; }
     say(isNew ? 'Deal added' : 'Deal saved');
+    // New deal: start the county workup in the background (Harris/Dallas only; others stop after the county check).
+    if (isNew) void runPipeline(String(out.id));
     onClose();
   }
 

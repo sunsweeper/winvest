@@ -4,6 +4,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { CountyResult } from '@/lib/county/fetchers';
+import { attachFiles, runPipeline, runState, subscribeRun, type RunState } from '@/lib/county/pipeline';
+import PayoffBox from './PayoffBox';
 
 const fmt = (n: number | null | undefined) => (n == null ? '—' : '$' + n.toLocaleString('en-US', { maximumFractionDigits: n % 1 ? 2 : 0 }));
 const KIND_LABEL: Record<string, string> = { deed: 'Deed', mortgage: 'Mortgage', release: 'Release', lien: 'Lien / judgment', foreclosure: 'Foreclosure', lis_pendens: 'Lis pendens', other: 'Other' };
@@ -12,7 +14,6 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
   const supabase = useMemo(() => createClient(), []);
   const [res, setRes] = useState<CountyResult | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [county, setCounty] = useState<'' | 'harris' | 'dallas'>('');
   const [filter, setFilter] = useState<'all' | 'legal' | 'flags'>('all');
@@ -23,60 +24,38 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
   useEffect(() => {
     (async () => {
       const { data } = await supabase.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle();
-      if (data?.data) setRes(data.data as CountyResult);
+      if (data?.data && !runState(dealId)?.result) setRes(data.data as CountyResult);
       setLoaded(true);
     })();
   }, [supabase, dealId]);
 
-  async function pull() {
-    setBusy(true); setErr('');
-    try {
-      const r = await fetch('/api/county-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dealId, county: county || undefined }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) setErr(j.error || `Something went wrong (${r.status}).`);
-      else {
-        setRes(j.result);
-        if (j.warning) setErr(j.warning);
-        if (j.result?.county === 'harris' && j.result?.clerk?.docs?.length) void attach(pickAuto(j.result), j.result);
-      }
-    } catch {
-      setErr('Could not reach the server. Try again.');
-    }
-    setBusy(false);
+  // Progress of a full workup (pull → PDFs → AI read → payoff), which may have started when the deal was created.
+  const [run, setRun] = useState<RunState | undefined>(() => runState(dealId));
+  useEffect(() => subscribeRun(dealId, s => { setRun(s); if (s.result) setRes(s.result); }), [dealId]);
+  const working = !!run && run.stage !== 'done' && run.stage !== 'error';
+  useEffect(() => { if (run?.stage === 'error') setErr(run.error || 'Something went wrong.'); }, [run]);
+
+  function pull() {
+    setErr(''); setDocMsg('');
+    void runPipeline(dealId, { county: county || undefined });
+  }
+  function reanalyze() {
+    setErr(''); setDocMsg('');
+    void runPipeline(dealId, { skipPull: true, base: res, retry: true });
   }
 
-  // The documents worth having on file without asking: this lot's records (newest 10) and any lien, suit or foreclosure notice.
-  function pickAuto(r: CountyResult) {
-    const have = r.attachments || {};
-    const docs = (r.clerk?.docs || []).filter(d => d.image && !have[d.file]);
-    const lot = docs.filter(d => d.via.includes('Legal:')).slice(0, 10);
-    const bad = docs.filter(d => ['lien', 'lis_pendens', 'foreclosure'].includes(d.kind));
-    return [...new Set([...lot, ...bad].map(d => d.file))].slice(0, 16);
-  }
-
-  async function attach(files: string[], base?: CountyResult) {
-    if (!files.length) return;
+  async function attach(files: string[]) {
+    if (!files.length || !res) return;
     setDocMsg('');
     setAttaching(x => new Set([...x, ...files]));
-    let total = 0;
-    for (let i = 0; i < files.length; i += 4) {
-      const batch = files.slice(i, i + 4);
-      try {
-        const r = await fetch('/api/county-records/attach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dealId, files: batch }) });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) {
-          setDocMsg(j.error || `Could not attach documents (${r.status}).`);
-          setAttaching(x => { const n = new Set(x); files.forEach(f => n.delete(f)); return n; });
-          return;
-        }
-        total += batch.filter(f => j.attachments?.[f]).length;
-        setRes(cur => { const c = cur || base || null; return c ? { ...c, attachments: j.attachments, attachErrors: j.attachErrors } : null; });
-      } catch {
-        setDocMsg('Lost connection while attaching documents.');
-      }
-      setAttaching(x => { const n = new Set(x); batch.forEach(f => n.delete(f)); return n; });
+    try {
+      const r = await attachFiles(dealId, files, res, cur => setRes(cur));
+      const n = files.filter(f => r.attachments?.[f]).length;
+      setDocMsg(n ? `${n} document${n > 1 ? 's' : ''} attached. Run the payoff analysis again to include ${n > 1 ? 'them' : 'it'}.` : 'Could not attach that document.');
+    } catch (e) {
+      setDocMsg((e as Error).message);
     }
-    if (total) setDocMsg(`${total} document${total > 1 ? 's' : ''} attached to this deal.`);
+    setAttaching(x => { const n = new Set(x); files.forEach(f => n.delete(f)); return n; });
   }
 
   function openDoc(path: string) {
@@ -103,17 +82,19 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
             <option value="harris">Harris</option>
             <option value="dallas">Dallas</option>
           </select>
-          <button className="btn primary sm" onClick={pull} disabled={busy}>{busy ? 'Pulling… (up to a minute)' : res ? 'Refresh' : 'Pull county records'}</button>
+          <button className="btn primary sm" onClick={pull} disabled={working}>{working ? 'Working…' : res ? 'Refresh' : 'Pull county records'}</button>
         </div>
       </div>
+      {working && <div className="cr-flag info cr-run">⏳ {run!.msg} You can close this panel; keep the tracker tab open.</div>}
       {stale && <div className="cr-flag amber">The deal address changed since this pull. Refresh to update.</div>}
       {err && <div className="err" style={{ margin: '8px 0' }}>{err}</div>}
-      {!res && loaded && !busy && (
+      {!res && loaded && !working && (
         <p className="panel-note">Pulls owner, legal description, values and taxes owed, plus (Harris) deeds, mortgages, liens and lis pendens from the clerk, straight from the county websites. Free public data; a screening tool, not a title search.</p>
       )}
 
       {res && <>
         {res.error && <div className="cr-flag amber">{res.error}</div>}
+        {(res.payoff || (res.county && !working)) && <PayoffBox res={res} working={working} onRun={reanalyze} onOpen={file => res.attachments?.[file] && openDoc(res.attachments[file].path)} />}
         {res.flags.length > 0 && <div className="cr-flags">{res.flags.map((f, i) => <div key={i} className={`cr-flag ${f.level}`}>{f.text}</div>)}</div>}
 
         {res.account && (
@@ -182,7 +163,7 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
                           {res.attachments?.[d.file]
                             ? <button className="btn sm" onClick={() => openDoc(res.attachments![d.file].path)} title={`Saved ${new Date(res.attachments[d.file].at).toLocaleDateString()}`}>📄 PDF</button>
                             : attaching.has(d.file) ? <span className="muted">Attaching…</span>
-                            : res.county === 'harris' && d.image ? <button className="btn sm" onClick={() => attach([d.file])} title={res.attachErrors?.[d.file] || 'Download this document onto the deal'}>{res.attachErrors?.[d.file] ? 'Retry' : 'Attach'}</button>
+                            : res.county === 'harris' && d.image ? <button className="btn sm" disabled={working} onClick={() => attach([d.file])} title={res.attachErrors?.[d.file] || 'Download this document onto the deal'}>{res.attachErrors?.[d.file] ? 'Retry' : 'Attach'}</button>
                             : null}
                           <div className="muted">{d.file}</div>
                         </td>

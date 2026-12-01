@@ -40,7 +40,13 @@ export type CountyResult = {
   /** Clerk PDFs saved on the deal, by file number (Harris). */
   attachments?: Record<string, { path: string; size: number; pages?: string; at: string; by: string }>;
   attachErrors?: Record<string, string>;
+  /** What the AI read off each attached PDF, by file number. */
+  extracted?: Record<string, DocExtract | { error: string }>;
+  /** Latest payoff estimate (see payoff.ts). */
+  payoff?: PayoffEstimate;
 };
+
+import type { DocExtract, PayoffEstimate } from './payoff';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
