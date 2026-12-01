@@ -45,11 +45,20 @@ async function findDoc(s: Session, file: string): Promise<ClerkDoc | null> {
 /** Follow the clerk's document viewer until we reach the PDF itself. */
 async function fetchPdf(s: Session, url: string): Promise<Uint8Array> {
   let u = url;
+  let init: { method?: string; body?: string; headers?: Record<string, string> } = {};
   for (let step = 0; step < 4; step++) {
-    const r = await s.raw(u);
+    const r = await s.raw(u, init);
+    init = {};
     if (isPdf(r.bytes)) return r.bytes;
     const html = td(r.bytes);
     if (/Registration\/Login\.aspx/i.test(r.url)) throw new Error('The clerk session was not signed in.');
+    // ViewEdocs.aspx returns a form that submits itself (hidden encId + view state); posting it back returns the PDF.
+    const form = html.match(/<form[^>]+action=["']([^"']+)["'][^>]*>/i);
+    if (form && /\.submit\(\)/.test(html) && /name=["']encId["']/i.test(html)) {
+      u = new URL(decode(form[1]), r.url).toString();
+      init = { method: 'POST', headers: FORM, body: enc(formFields(html)) };
+      continue;
+    }
     // The viewer page embeds the PDF in an iframe/embed/object, or links to it.
     const m = html.match(/<(?:iframe|embed)[^>]+src=["']([^"']+)["']/i)
       || html.match(/<object[^>]+data=["']([^"']+)["']/i)
