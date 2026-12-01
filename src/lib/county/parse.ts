@@ -257,7 +257,9 @@ export function parseDallasCad(html: string, account: string): DallasCad | null 
   const exEnd = findLine(L, /^Taxable Value/, ex);
   const exemptions = ex >= 0 ? L.slice(ex, exEnd < 0 ? ex + 30 : exEnd).filter(l => /EXEMPT|OVER 65|DISAB|VETERAN|HOMESTEAD/i.test(l) && !/^Exemptions|Exemption Details/i.test(l)) : [];
   return {
-    account, kind, situs, owner, mailing, legal,
+    account, kind, situs, owner, mailing,
+    // Drop DCAD's internal codes (deed instrument/date line, map/parcel ID line); they show up as "Last deed" instead.
+    legal: legal.filter(l => !/^(INT|INS)\d{12}\b|^\d{4}\s+\w{3}\s+\w{3,5}\s+\w{6,}/.test(l)),
     deedDate: valueAfter(L, /^Deed Transfer Date:/), deedInstrument: inst, deedRecordedDate,
     improvement: amts[0] ?? null, land: amts[1] ?? null, market: amts[2] ?? null, valueYear,
     yearBuilt: exact('Year Built', bi), livingArea: exact('Living Area', bi), beds: exact('# Bedrooms', bi), baths,
