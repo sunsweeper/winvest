@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'New Deal Intake — WalchVest',
+  title: 'New Deal Intake — WinVest',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };
