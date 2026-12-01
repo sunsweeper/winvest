@@ -61,7 +61,16 @@ export const STAGES: Record<string, { icon: string; color: string; bg: string; b
   CLOSED: { icon: '✓', color: '#15803d', bg: '#f0fdf4', border: '#bbf7d0' },
   DEAD: { icon: '✖', color: '#6b7280', bg: '#f3f4f6', border: '#d1d5db' },
 };
+/** Row fill per stage in the Deal Database (strong enough to read at a glance, light enough for dark text) */
+export const STAGE_ROW: Record<string, string> = {
+  OPPORTUNITY: '#d4f1ee', APPOINTMENT: '#d3eef6', 'OFFER MADE': '#e6f4c8',
+  HOT: '#ffd3bd', WARM: '#fff0b3', COLD: '#d6e6ff', ATTENTION: '#ffd4d4',
+  PENDING: '#e6dbff', 'MEMO FILED': '#cdf1f7', 'PENDING PHOTOS': '#fbd9ec', MLS: '#d2f0e2',
+  'LIS PENDENS': '#f3d9fb', CLOSED: '#d9f4de', DEAD: '#e6e7eb',
+};
 /** Order of the stage filter chips */
+/** Stage name for display: "PENDING PHOTOS" → "Pending photos", MLS stays MLS */
+export const stageLabel = (s: string) => (s === 'MLS' ? 'MLS' : s.charAt(0) + s.slice(1).toLowerCase().replace(/\bmls\b/, 'MLS'));
 export const STAGE_ORDER = ['OPPORTUNITY', 'APPOINTMENT', 'OFFER MADE', 'HOT', 'WARM', 'COLD', 'ATTENTION', 'PENDING', 'MEMO FILED', 'PENDING PHOTOS', 'MLS', 'LIS PENDENS', 'CLOSED', 'DEAD'];
 /** Stages offered when creating or editing a deal (pre-contract stages are kept only on old deals) */
 export const EDITABLE_STAGES = ['HOT', 'WARM', 'COLD', 'ATTENTION', 'PENDING', 'MEMO FILED', 'PENDING PHOTOS', 'MLS', 'LIS PENDENS', 'CLOSED', 'DEAD'];

@@ -1,0 +1,41 @@
+/* Styles for the standalone New Deal Intake Form, matching the old form */
+.intake{--navy:#1c4587;--navy-d:#163a72;--bg:#f3f5f9;--card:#fff;--border:#dde2ea;--text:#0f172a;--muted:#5b6474;--red:#b91c1c;--red-bg:#fef2f2;--green:#15803d;--green-bg:#f0fdf4;--focus:#3b82f6}
+.intake,.intake *{box-sizing:border-box}
+.intake{min-height:100vh;margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.intake .top{background:var(--navy);color:#fff;padding:14px 16px}
+.intake .top-in{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.intake .brand{font-weight:800;letter-spacing:.04em}
+.intake .brand span{background:#fff;color:var(--navy);padding:2px 6px;border-radius:4px;margin-right:4px}
+.intake .top small{opacity:.85}
+.intake main{max-width:760px;margin:0 auto;padding:18px 16px 48px}
+.intake h1{font-size:22px;margin:4px 0 4px}
+.intake .lead{color:var(--muted);margin:0 0 16px}
+.intake .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px}
+.intake .card h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--navy);margin:0 0 12px}
+.intake .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.intake .full{grid-column:1/-1}
+.intake label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+.intake .req{color:var(--red)}
+.intake input,.intake select,.intake textarea{width:100%;font:inherit;font-size:16px;padding:10px 11px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text)}
+.intake textarea{min-height:120px;resize:vertical}
+.intake input:focus,.intake select:focus,.intake textarea:focus{outline:2px solid var(--focus);outline-offset:1px;border-color:var(--focus)}
+.intake .money{position:relative}.money:before{content:"$";position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.intake .money input{padding-left:22px}
+.intake .hint{font-size:12px;color:var(--muted);margin-top:4px}
+.intake .err{font-size:12.5px;color:var(--red);margin-top:4px;font-weight:600}
+.intake .bad input,.intake .bad select,.intake .bad textarea{border-color:var(--red);background:var(--red-bg)}
+.intake .hp{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+.intake .actions{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.intake button{font:inherit;font-weight:700;font-size:16px;border:0;border-radius:10px;padding:14px 18px;background:var(--navy);color:#fff;cursor:pointer}
+.intake button:hover{background:var(--navy-d)}
+.intake button:active{transform:translateY(1px)}
+.intake button[disabled]{opacity:.6;cursor:wait}
+.intake .banner{border-radius:10px;padding:12px 14px;margin-bottom:14px;font-weight:600}
+.intake .banner.bad{background:var(--red-bg);color:var(--red);border:1px solid #fecaca}
+.intake .state{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:28px 18px;text-align:center}
+.intake .state h2{margin:6px 0 8px;font-size:20px}
+.intake .state p{color:var(--muted);margin:0}
+.intake .ok-ic{width:52px;height:52px;border-radius:50%;background:var(--green-bg);color:var(--green);display:inline-grid;place-items:center;font-size:28px;font-weight:800}
+.intake .x-ic{width:52px;height:52px;border-radius:50%;background:var(--red-bg);color:var(--red);display:inline-grid;place-items:center;font-size:26px;font-weight:800}
+.intake [hidden]{display:none!important}
+@media (max-width:600px){.intake .grid{grid-template-columns:1fr}.intake main{padding:14px 12px 40px}.intake .card{padding:14px}}

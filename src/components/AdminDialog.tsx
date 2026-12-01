@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import type { Me } from './TrackerApp';
+import IntakeLinkSection from './IntakeLinkSection';
 
 interface U { id: string; full_name: string; email: string; role: 'admin' | 'user'; active: boolean }
 
@@ -101,6 +102,8 @@ export default function AdminDialog({ me, onClose, onImported, say }: { me: Me; 
           <div className="note">
             <b>Users</b> can view, add and edit deals. <b>Admins</b> can also delete deals, manage people, import, and download backups. WinFin, monthly P&amp;L and platform logins are admin-only.
           </div>
+
+          <IntakeLinkSection say={say} />
 
           <div className="sec">
             <h3>Import from the old tracker</h3>
