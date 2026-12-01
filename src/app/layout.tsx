@@ -3,7 +3,7 @@ import './legacy.css';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'WinVest — Deal Tracker',
+  title: 'WinVestment — Deal Tracker',
   description: 'Deal management for Winvestment',
   robots: { index: false, follow: false },
 };
