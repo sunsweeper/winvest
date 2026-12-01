@@ -116,7 +116,7 @@ export default function IntakePage() {
 
   return (
     <div className="intake">
-      <header className="top"><div className="top-in"><div className="brand"><span>WIN</span>VEST</div><small>New Deal Intake Form</small></div></header>
+      <header className="top"><div className="top-in"><div className="brand"><span>WIN</span>VESTMENT</div><small>New Deal Intake Form</small></div></header>
       <main>
         {view === 'loading' && <div className="state"><p>Checking your form link…</p></div>}
         {view === 'linkError' && <div className="state"><div className="x-ic" aria-hidden="true">!</div><h2>This link can’t be used</h2><p>{linkMsg}</p></div>}
