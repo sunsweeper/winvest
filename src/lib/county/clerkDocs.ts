@@ -71,8 +71,22 @@ async function fetchPdf(s: Session, url: string): Promise<Uint8Array> {
 }
 
 /** Download several documents in one signed-in session (2 at a time). */
+// Reuse one signed-in clerk session per server instance for up to 15 minutes, so a batch of deals
+// doesn't sign in to the clerk site over and over.
+let cached: { s: Session; at: number } | null = null;
+async function session(fresh = false) {
+  if (!fresh && cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.s;
+  cached = { s: await clerkLogin(), at: Date.now() };
+  return cached.s;
+}
+
 export async function downloadClerkPdfs(files: string[]): Promise<ClerkPdf[]> {
-  const s = await clerkLogin();
+  let s = await session();
+  // Check the cached session is still signed in; sign in again if the clerk dropped it.
+  if (cached && Date.now() - cached.at > 1000) {
+    const probe = await s.req(HCLERK + 'RP.aspx');
+    if (!/LOGOUT/i.test(probe.text)) s = await session(true);
+  }
   const out: ClerkPdf[] = [];
   const queue = [...files];
   const lane = async () => {
