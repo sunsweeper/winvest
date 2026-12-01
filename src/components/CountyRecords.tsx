@@ -79,11 +79,8 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
     if (total) setDocMsg(`${total} document${total > 1 ? 's' : ''} attached to this deal.`);
   }
 
-  async function openDoc(path: string) {
-    const w = window.open('', '_blank');
-    const { data, error } = await supabase.storage.from('county-docs').createSignedUrl(path, 3600);
-    if (error || !data) { w?.close(); setDocMsg('Could not open that document: ' + (error?.message || 'unknown error')); return; }
-    if (w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
+  function openDoc(path: string) {
+    window.open('/api/county-records/doc?path=' + encodeURIComponent(path), '_blank', 'noopener');
   }
 
   const stale = res && res.address.trim().toLowerCase() !== address.trim().toLowerCase();
