@@ -17,6 +17,8 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
   const [county, setCounty] = useState<'' | 'harris' | 'dallas'>('');
   const [filter, setFilter] = useState<'all' | 'legal' | 'flags'>('all');
   const [showAll, setShowAll] = useState(false);
+  const [attaching, setAttaching] = useState<Set<string>>(new Set());
+  const [docMsg, setDocMsg] = useState('');
 
   useEffect(() => {
     (async () => {
@@ -32,11 +34,56 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
       const r = await fetch('/api/county-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dealId, county: county || undefined }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) setErr(j.error || `Something went wrong (${r.status}).`);
-      else { setRes(j.result); if (j.warning) setErr(j.warning); }
+      else {
+        setRes(j.result);
+        if (j.warning) setErr(j.warning);
+        if (j.result?.county === 'harris' && j.result?.clerk?.docs?.length) void attach(pickAuto(j.result), j.result);
+      }
     } catch {
       setErr('Could not reach the server. Try again.');
     }
     setBusy(false);
+  }
+
+  // The documents worth having on file without asking: this lot's records (newest 10) and any lien, suit or foreclosure notice.
+  function pickAuto(r: CountyResult) {
+    const have = r.attachments || {};
+    const docs = (r.clerk?.docs || []).filter(d => d.image && !have[d.file]);
+    const lot = docs.filter(d => d.via.includes('Legal:')).slice(0, 10);
+    const bad = docs.filter(d => ['lien', 'lis_pendens', 'foreclosure'].includes(d.kind));
+    return [...new Set([...lot, ...bad].map(d => d.file))].slice(0, 16);
+  }
+
+  async function attach(files: string[], base?: CountyResult) {
+    if (!files.length) return;
+    setDocMsg('');
+    setAttaching(x => new Set([...x, ...files]));
+    let total = 0;
+    for (let i = 0; i < files.length; i += 4) {
+      const batch = files.slice(i, i + 4);
+      try {
+        const r = await fetch('/api/county-records/attach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dealId, files: batch }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          setDocMsg(j.error || `Could not attach documents (${r.status}).`);
+          setAttaching(x => { const n = new Set(x); files.forEach(f => n.delete(f)); return n; });
+          return;
+        }
+        total += batch.filter(f => j.attachments?.[f]).length;
+        setRes(cur => { const c = cur || base || null; return c ? { ...c, attachments: j.attachments, attachErrors: j.attachErrors } : null; });
+      } catch {
+        setDocMsg('Lost connection while attaching documents.');
+      }
+      setAttaching(x => { const n = new Set(x); batch.forEach(f => n.delete(f)); return n; });
+    }
+    if (total) setDocMsg(`${total} document${total > 1 ? 's' : ''} attached to this deal.`);
+  }
+
+  async function openDoc(path: string) {
+    const w = window.open('', '_blank');
+    const { data, error } = await supabase.storage.from('county-docs').createSignedUrl(path, 3600);
+    if (error || !data) { w?.close(); setDocMsg('Could not open that document: ' + (error?.message || 'unknown error')); return; }
+    if (w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
   }
 
   const stale = res && res.address.trim().toLowerCase() !== address.trim().toLowerCase();
@@ -99,6 +146,16 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
 
         {res.clerk && (
           <div className="cr-clerk">
+            {res.attachments && Object.keys(res.attachments).length > 0 && (
+              <div className="cr-attached">
+                <h3 style={{ marginTop: 14 }}>Documents on file ({Object.keys(res.attachments).length})</h3>
+                <div className="cr-chips">
+                  {docs.filter(d => res.attachments![d.file]).map(d => (
+                    <button key={d.file} className="chip" onClick={() => openDoc(res.attachments![d.file].path)}>📄 {d.date} · {d.typeLabel}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="cr-bar" style={{ marginTop: 14 }}>
               <h3 style={{ margin: 0 }}>Clerk records ({docs.length})</h3>
               <div className="cr-actions">
@@ -124,7 +181,14 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
                         <td>{d.grantors.join('; ')}</td>
                         <td>{d.grantees.join('; ')}</td>
                         <td className="small">{d.legal}</td>
-                        <td className="small">{d.image ? <a href={d.image} target="_blank" rel="noopener noreferrer" title="Opens the document on the clerk site (free login)">{d.file}</a> : d.file}</td>
+                        <td className="small cr-doc">
+                          {res.attachments?.[d.file]
+                            ? <button className="btn sm" onClick={() => openDoc(res.attachments![d.file].path)} title={`Saved ${new Date(res.attachments[d.file].at).toLocaleDateString()}`}>📄 PDF</button>
+                            : attaching.has(d.file) ? <span className="muted">Attaching…</span>
+                            : res.county === 'harris' && d.image ? <button className="btn sm" onClick={() => attach([d.file])} title={res.attachErrors?.[d.file] || 'Download this document onto the deal'}>{res.attachErrors?.[d.file] ? 'Retry' : 'Attach'}</button>
+                            : null}
+                          <div className="muted">{d.file}</div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -132,6 +196,7 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
               </div>
             ) : <p className="panel-note">No records in this view.</p>}
             {shown.length > 15 && <button className="cl-more" onClick={() => setShowAll(x => !x)}>{showAll ? 'Show fewer' : `Show all ${shown.length}`}</button>}
+            {docMsg && <p className="panel-note" style={{ color: /attached/.test(docMsg) ? 'var(--green)' : 'var(--red)' }}>{docMsg}</p>}
             {res.clerk.note && <p className="panel-note">{res.clerk.note}</p>}
           </div>
         )}

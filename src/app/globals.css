@@ -370,3 +370,6 @@ table.tk.lite { min-width: 900px; }
   .cr-tax { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cr-table th:nth-child(5), .cr-table td:nth-child(5) { display: none; }
 }
+.cr-doc .btn.sm { padding: 3px 8px; font-size: 11.5px; white-space: nowrap; }
+.cr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cr-chips .chip { font-weight: 600; font-size: 12px; padding: 5px 11px; }

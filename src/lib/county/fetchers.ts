@@ -37,15 +37,23 @@ export type CountyResult = {
   links: Link[];
   sources: SourceStatus[];
   error?: string;
+  /** Clerk PDFs saved on the deal, by file number (Harris). */
+  attachments?: Record<string, { path: string; size: number; pages?: string; at: string; by: string }>;
+  attachErrors?: Record<string, string>;
 };
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
 /** A fetch that keeps cookies between requests and follows redirects itself (ASP.NET sites need the session cookie). */
-class Session {
+export class Session {
   private jar = new Map<string, string>();
   constructor(private timeoutMs = 20000) {}
   async req(url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; url: string; text: string }> {
+    const r = await this.raw(url, init);
+    return { status: r.status, url: r.url, text: new TextDecoder().decode(r.bytes) };
+  }
+  /** Same as req, but returns the body as bytes plus its content type (for PDFs). */
+  async raw(url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; url: string; bytes: Uint8Array; type: string }> {
     let u = url, method = init.method || 'GET', body = init.body;
     for (let hop = 0; hop < 6; hop++) {
       const headers: Record<string, string> = { 'User-Agent': UA, Accept: 'text/html,application/json;q=0.9,*/*;q=0.8', ...(init.headers || {}) };
@@ -63,15 +71,15 @@ class Session {
         method = 'GET'; body = undefined;
         continue;
       }
-      return { status: r.status, url: u, text: await r.text() };
+      return { status: r.status, url: u, bytes: new Uint8Array(await r.arrayBuffer()), type: r.headers.get('content-type') || '' };
     }
     throw new Error('Too many redirects');
   }
 }
 
-const enc = (o: Record<string, string>) => new URLSearchParams(o).toString();
-const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
-const looksBlocked = (t: string) => /cf-chl|challenge-platform|Just a moment|Attention Required|captcha/i.test(t);
+export const enc = (o: Record<string, string>) => new URLSearchParams(o).toString();
+export const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
+export const looksBlocked = (t: string) => /cf-chl|challenge-platform|Just a moment|Attention Required|captcha/i.test(t);
 
 // ---------- County detection ----------
 
@@ -116,7 +124,7 @@ const surnames = (s: string) => s.toUpperCase().replace(/[^A-Z ]/g, ' ').split(/
 // ---------- Harris ----------
 
 const HCTAX = 'https://www.hctax.net';
-const HCLERK = 'https://www.cclerk.hctx.net/Applications/WebSearch/';
+export const HCLERK = 'https://www.cclerk.hctx.net/Applications/WebSearch/';
 
 async function harrisTax(a: Addr): Promise<{ tax: HarrisTax | null; candidates: { Account: string; Name: string; Address: string }[]; note: string }> {
   const s = new Session();

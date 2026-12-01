@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, currentProfile } from '@/lib/supabase/server';
-import { pullCountyRecords, type County } from '@/lib/county/fetchers';
+import { pullCountyRecords, type County, type CountyResult } from '@/lib/county/fetchers';
+import { clerkLoginConfigured } from '@/lib/county/clerkDocs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -26,7 +27,12 @@ export async function POST(req: Request) {
   const result = await pullCountyRecords({ address, sellerName: String(d.seller_name || ''), county, by: me.full_name || me.email });
   console.log(`[county] ${dealId} ${result.county || '-'} ${Date.now() - t0}ms`, result.sources.map(s => `${s.name}:${s.ok ? 'ok' : 'fail'}`).join(' | '));
 
+  // Keep PDFs already attached to this deal across refreshes.
+  const { data: prev } = await supabase.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle();
+  const prevData = prev?.data as CountyResult | undefined;
+  if (prevData?.attachments) result.attachments = prevData.attachments;
   const { error: e2 } = await supabase.from('records').upsert({ collection: 'county_records', id: dealId, data: result, updated_at: new Date().toISOString() });
-  if (e2) return NextResponse.json({ result, warning: 'Pulled, but could not save: ' + e2.message });
-  return NextResponse.json({ result });
+  const docsReady = clerkLoginConfigured();
+  if (e2) return NextResponse.json({ result, docsReady, warning: 'Pulled, but could not save: ' + e2.message });
+  return NextResponse.json({ result, docsReady });
 }
