@@ -253,7 +253,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             </div>
           )}
 
-          {ptab === 'county' && !isNew && <CountyRecords dealId={d.id} address={String(row?.data.address || '')} />}
+          {ptab === 'county' && !isNew && <CountyRecords dealId={d.id} address={String(row?.data.address || '')} deal={row?.data || d} me={me} />}
 
           {ptab === 'history' && !isNew && (
             <div className="sec">

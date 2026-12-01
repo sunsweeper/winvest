@@ -22,7 +22,7 @@ export type DocExtract = {
   account_numbers?: string[];
 };
 
-export type LoanStatus = 'open' | 'released' | 'likely_paid_off' | 'not_this_property' | 'unknown';
+export type LoanStatus = 'open' | 'no_extra_debt' | 'released' | 'likely_paid_off' | 'not_this_property' | 'unknown';
 export type LoanEst = {
   file: string; date: string; lender: string; original: number;
   rate: number; rateSource: 'document' | 'assumed';

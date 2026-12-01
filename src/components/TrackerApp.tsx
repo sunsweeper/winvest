@@ -16,7 +16,7 @@ import Dispo from './Dispo';
 import KpiDashboard from './KpiDashboard';
 import { onTcTracker } from '@/lib/tc';
 
-export interface Me { id: string; name: string; role: 'admin' | 'user' }
+export interface Me { id: string; name: string; role: 'admin' | 'user'; email?: string }
 export interface DealRow { id: string; data: Deal; sort_order: number | null; updated_at: string }
 
 const TABS: [string, string][] = [

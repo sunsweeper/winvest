@@ -44,6 +44,8 @@ export type CountyResult = {
   extracted?: Record<string, DocExtract | { error: string }>;
   /** Latest payoff estimate (see payoff.ts). */
   payoff?: PayoffEstimate;
+  /** Payoff requests staff marked as sent, by clerk file number. */
+  payoffRequests?: Record<string, { at: string; by: string; to: string; via: string; file: string }[]>;
 };
 
 import type { DocExtract, PayoffEstimate } from './payoff';

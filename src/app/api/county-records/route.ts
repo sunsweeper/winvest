@@ -33,6 +33,7 @@ export async function POST(req: Request) {
   if (prevData?.attachments) result.attachments = prevData.attachments;
   if (prevData?.extracted) result.extracted = prevData.extracted;
   if (prevData?.payoff) result.payoff = prevData.payoff;
+  if (prevData?.payoffRequests) result.payoffRequests = prevData.payoffRequests;
   const { error: e2 } = await supabase.from('records').upsert({ collection: 'county_records', id: dealId, data: result, updated_at: new Date().toISOString() });
   const docsReady = clerkLoginConfigured();
   if (e2) return NextResponse.json({ result, docsReady, warning: 'Pulled, but could not save: ' + e2.message });

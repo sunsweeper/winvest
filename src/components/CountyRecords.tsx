@@ -6,11 +6,12 @@ import { createClient } from '@/lib/supabase/client';
 import type { CountyResult } from '@/lib/county/fetchers';
 import { attachFiles, runPipeline, runState, subscribeRun, type RunState } from '@/lib/county/pipeline';
 import PayoffBox from './PayoffBox';
+import type { Me } from './TrackerApp';
 
 const fmt = (n: number | null | undefined) => (n == null ? '—' : '$' + n.toLocaleString('en-US', { maximumFractionDigits: n % 1 ? 2 : 0 }));
 const KIND_LABEL: Record<string, string> = { deed: 'Deed', mortgage: 'Mortgage', release: 'Release', lien: 'Lien / judgment', foreclosure: 'Foreclosure', lis_pendens: 'Lis pendens', other: 'Other' };
 
-export default function CountyRecords({ dealId, address }: { dealId: string; address: string }) {
+export default function CountyRecords({ dealId, address, deal, me }: { dealId: string; address: string; deal: Record<string, unknown>; me: Me }) {
   const supabase = useMemo(() => createClient(), []);
   const [res, setRes] = useState<CountyResult | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -94,7 +95,7 @@ export default function CountyRecords({ dealId, address }: { dealId: string; add
 
       {res && <>
         {res.error && <div className="cr-flag amber">{res.error}</div>}
-        {(res.payoff || (res.county && !working)) && <PayoffBox res={res} working={working} onRun={reanalyze} onOpen={file => res.attachments?.[file] && openDoc(res.attachments[file].path)} />}
+        {(res.payoff || (res.county && !working)) && <PayoffBox res={res} deal={deal} me={me} onChange={setRes} working={working} onRun={reanalyze} onOpen={file => res.attachments?.[file] && openDoc(res.attachments[file].path)} />}
         {res.flags.length > 0 && <div className="cr-flags">{res.flags.map((f, i) => <div key={i} className={`cr-flag ${f.level}`}>{f.text}</div>)}</div>}
 
         {res.account && (

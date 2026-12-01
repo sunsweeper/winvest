@@ -74,7 +74,7 @@ const ASSESS_SCHEMA = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        properties: { file: { type: 'string' }, status: { type: 'string', enum: ['open', 'released', 'likely_paid_off', 'not_this_property', 'unknown'] }, reason: { type: 'string' } },
+        properties: { file: { type: 'string' }, status: { type: 'string', enum: ['open', 'no_extra_debt', 'released', 'likely_paid_off', 'not_this_property', 'unknown'] }, reason: { type: 'string' } },
         required: ['file', 'status', 'reason'],
       },
     },
@@ -82,7 +82,7 @@ const ASSESS_SCHEMA = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        properties: { file: { type: 'string' }, description: { type: 'string' }, amount: nullable('number'), status: { type: 'string', enum: ['open', 'released', 'likely_paid_off', 'not_this_property', 'unknown'] }, reason: { type: 'string' } },
+        properties: { file: { type: 'string' }, description: { type: 'string' }, amount: nullable('number'), status: { type: 'string', enum: ['open', 'no_extra_debt', 'released', 'likely_paid_off', 'not_this_property', 'unknown'] }, reason: { type: 'string' } },
         required: ['file', 'description', 'amount', 'status', 'reason'],
       },
     },
@@ -99,9 +99,10 @@ Decide, for each deed of trust in "loans", whether it is still open:
 - released: a release (or a later foreclosure/deed in lieu) on file points to it by file number, or clearly by date, amount and lender.
 - likely_paid_off: no release on file, but a later sale of the house by these borrowers or a refinance with a new lender most likely paid it off (releases are sometimes never recorded). Say which document.
 - not_this_property: it is on a different lot/address than this house.
+- no_extra_debt: still unreleased of record, but it secures the same debt as another loan listed (e.g. a deed of trust to secure assumption, a wraparound, or a second copy). It needs a release at closing but adds no money. Say which loan it duplicates.
 - open: nothing shows it was paid off.
 - unknown: not enough information.
-For "liens", list each lien, judgment, HOA lien, tax lien, mechanic's lien, lis pendens or foreclosure notice that could affect this house, with the amount if known (null if not), and the same statuses. Judgments and federal tax liens attach to any Texas property of the debtor, so a name match counts unless the names clearly differ (but say it needs a title company to confirm identity). A lis pendens or foreclosure notice is not a dollar amount by itself: give amount null and explain what it means for the payoff (arrears, late fees, attorney fees on top of the loan balance).
+For "liens", list each lien, judgment, HOA lien, tax lien, mechanic's lien, lis pendens or foreclosure notice that could affect this house, with the amount if known (null if not), and the same statuses. Do not list the team's own memorandum of contract, affidavits or other documents that are not debts or suits. Judgments and federal tax liens attach to any Texas property of the debtor, so a name match counts unless the names clearly differ (but say it needs a title company to confirm identity). A lis pendens or foreclosure notice is not a dollar amount by itself: give amount null and explain what it means for the payoff (arrears, late fees, attorney fees on top of the loan balance).
 
 Then write "summary": 3 to 6 plain sentences for the acquisitions team. State which loans and liens drive the payoff, how it compares to the mortgage balance the team entered (if any), and anything alarming. Be blunt and specific. The loan balances are estimates from the original amount and an assumed rate; say so once, briefly.
 "questions": up to 5 short things to ask the seller or the title company that would settle the biggest unknowns.
