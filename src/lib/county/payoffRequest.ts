@@ -92,6 +92,8 @@ export function buildPayoffRequest(opts: {
   const missing: string[] = [];
   if (!email) missing.push('email address (recorded documents rarely list one: call the servicer or use the fax or mailing address)');
   if (!accounts.length) missing.push('loan or account number (ask the seller for a recent statement)');
+  const min = accounts.map(a => (a.match(/\bMIN\D*(\d{18})/i) || [])[1]).find(Boolean);
+  if (min && opts.kind === 'loan') missing.push(`current servicer (the original lender may have sold the loan: look up MIN ${min} at www.mers-servicerid.org or call MERS at 888-679-6377)`);
   if (!x) missing.push('document details (the AI has not read this document)');
   return { file, holder, to: email, fax, mail, phone, accounts, subject, body, authText, missing };
 }
