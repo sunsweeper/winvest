@@ -3,6 +3,7 @@
 // Read-only. The conversation lives only in this browser tab.
 import { useEffect, useRef, useState } from 'react';
 
+const OPEN_KEY = 'win_ai_chat_open';
 type Msg = { role: 'user' | 'assistant'; content: string };
 const EXAMPLES = ['Which deals close in the next 14 days?', 'How many deals are pending, and which ones?', 'Which deals have no buyer yet?'];
 
@@ -16,7 +17,14 @@ function Rich({ text }: { text: string }) {
 }
 
 export default function AiChat() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  // Open by default on wide screens (1600px+, the page makes room and the deal table still fits); starts collapsed on laptops and phones, where the deal table needs the room.
+  // Remembers if the person collapsed it.
+  useEffect(() => {
+    let saved: string | null = null; try { saved = localStorage.getItem(OPEN_KEY); } catch { /* private mode */ }
+    setOpenState(saved ? saved === '1' : window.innerWidth >= 1600);
+  }, []);
+  const setOpen = (v: boolean) => { setOpenState(v); try { localStorage.setItem(OPEN_KEY, v ? '1' : '0'); } catch { /* private mode */ } };
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,7 +59,7 @@ export default function AiChat() {
         <span>✨ Ask about your deals</span>
         <span>
           {msgs.length > 0 && <button onClick={() => { abort.current?.abort(); setMsgs([]); }} title="Start over">New chat</button>}
-          <button onClick={() => setOpen(false)} aria-label="Close">✕</button>
+          <button onClick={() => setOpen(false)} aria-label="Collapse" title="Collapse">»</button>
         </span>
       </div>
       <div className="aic-b">
