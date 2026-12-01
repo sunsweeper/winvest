@@ -7,6 +7,7 @@ import {
 } from '@/lib/dealModel';
 import type { DealRow, Me } from './TrackerApp';
 import AiFillModal from './AiFillModal';
+import CountyRecords from './CountyRecords';
 
 type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
 
@@ -94,7 +95,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
-  const [ptab, setPtab] = useState<'details' | 'checklist' | 'notes' | 'history'>('details');
+  const [ptab, setPtab] = useState<'details' | 'checklist' | 'notes' | 'county' | 'history'>('details');
   const [showDone, setShowDone] = useState<Record<string, boolean>>({});
   const [aiOpen, setAiOpen] = useState(false);
   const [lists, setLists] = useState<{ acq: string[]; title: string[]; sources: string[] }>({ acq: [], title: [], sources: DEFAULT_SOURCES });
@@ -192,6 +193,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             <button role="tab" aria-selected={ptab === 'details'} className={`tab ${ptab === 'details' ? 'on' : ''}`} onClick={() => setPtab('details')}>Details</button>
             <button role="tab" aria-selected={ptab === 'checklist'} className={`tab ${ptab === 'checklist' ? 'on' : ''}`} onClick={() => setPtab('checklist')}>Checklist <span className="n">{items.filter(i => i.state === 'todo' || i.state === 'late').length} open</span></button>
             <button role="tab" aria-selected={ptab === 'notes'} className={`tab ${ptab === 'notes' ? 'on' : ''}`} onClick={() => setPtab('notes')}>Notes{String(d.notes || '').trim() ? ' •' : ''}</button>
+            {!isNew && <button role="tab" aria-selected={ptab === 'county'} className={`tab ${ptab === 'county' ? 'on' : ''}`} onClick={() => setPtab('county')}>County</button>}
             {!isNew && <button role="tab" aria-selected={ptab === 'history'} className={`tab ${ptab === 'history' ? 'on' : ''}`} onClick={() => setPtab('history')}>History</button>}
           </div>
         </div>
@@ -247,6 +249,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
               })}
             </div>
           )}
+
+          {ptab === 'county' && !isNew && <CountyRecords dealId={d.id} address={String(row?.data.address || '')} />}
 
           {ptab === 'history' && !isNew && (
             <div className="sec">
