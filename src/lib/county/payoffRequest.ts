@@ -26,7 +26,7 @@ export function buildPayoffRequest(opts: {
   me: { name: string; email: string }; company?: string; kind: 'loan' | 'lien'; holderFallback?: string; original?: number | null;
 }): PayoffRequestDraft {
   const { file, res, x, deal, me } = opts;
-  const company = opts.company || 'Winvestment';
+  const company = opts.company || 'Winvestment LLC';
   const doc = res.clerk?.docs.find(d => d.file === file);
   const contacts = x?.contacts || [];
   // Prefer the party that holds the debt (lender, servicer, lienholder, claimant) and has a way to reach them.
