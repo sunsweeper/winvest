@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { ACTIVE_STAGES, pickMoney, type Deal } from '@/lib/dealModel';
+import { PayoffStatusProvider } from './PayoffIcon';
 import DealDatabase from './DealDatabase';
 import DealPanel from './DealPanel';
 import AdminDialog from './AdminDialog';
@@ -16,7 +17,7 @@ import Dispo from './Dispo';
 import KpiDashboard from './KpiDashboard';
 import { onTcTracker } from '@/lib/tc';
 
-export interface Me { id: string; name: string; role: 'admin' | 'user' }
+export interface Me { id: string; name: string; role: 'admin' | 'user'; email?: string }
 export interface DealRow { id: string; data: Deal; sort_order: number | null; updated_at: string }
 
 const TABS: [string, string][] = [
@@ -193,7 +194,7 @@ export default function TrackerApp({ me }: { me: Me }) {
         {ADMIN_TABS.has(tab) && me.role !== 'admin' ? (
           <div className="placeholder"><h2>🔒 Admins only</h2>Ask an admin if you need this screen.</div>
         ) : tab === 'db' ? (
-          loaded ? <DealDatabase rows={rows} onOpen={id => setOpenId(id)} onNew={() => setOpenId(null)} onSave={saveDeal} onReorder={reorder} say={say} />
+          loaded ? <PayoffStatusProvider><DealDatabase rows={rows} onOpen={id => setOpenId(id)} onNew={() => setOpenId(null)} onSave={saveDeal} onReorder={reorder} say={say} /></PayoffStatusProvider>
                  : <div className="empty">Loading deals…</div>
         ) : tab === 'tc' ? (
           loaded ? <TcTracker rows={rows} me={me} update={updateDeal} onOpen={id => setOpenId(id)} onNew={() => setOpenId(null)} onReorder={reorder} say={say} />

@@ -1,9 +1,11 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
+import { runWorkup, setRun } from '@/lib/county/workup';
 import { checkLink } from '@/lib/intakeAccess';
 import { FIELDS, validate } from '@/lib/intake';
 import { buildDeal, fieldsPrint } from '@/lib/intakeServer';
 
 export const runtime = 'nodejs';
+export const maxDuration = 300; // the county workup for the new deal runs after the response
 
 // Public: a submitted intake form adds the deal straight to the Deal Database (top of the list).
 // The same submission id always maps to the same deal id, so a retry never adds it twice.
@@ -34,6 +36,11 @@ export async function POST(req: Request) {
     const sort = Math.min(0, Number(top?.[0]?.sort_order ?? 0)) - 1;
     const { error } = await r.db.from('deals').insert({ id: deal.id, data: deal, sort_order: sort, created_at: now });
     if (error && error.code !== '23505') return NextResponse.json({ ok: false, error: 'The deal could not be saved. Please press Submit deal again.' }, { status: 500 });
+    if (!error) {
+      // New deal: run the county workup in the background (Harris/Dallas only; others stop after the county check).
+      await setRun(r.db, deal.id, { stage: 'pull', msg: 'Queued…', startedAt: now, by: 'Intake form' });
+      after(() => runWorkup(r.db, { dealId: deal.id, by: 'Intake form' }));
+    }
     if (error) {
       // Already saved under this submission id: fine if it is the same deal (a retry), otherwise tell the page
       // to start a new submission so a different deal is never dropped.
