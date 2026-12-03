@@ -7,6 +7,8 @@ import {
 } from '@/lib/dealModel';
 import type { DealRow, Me } from './TrackerApp';
 import AiFillModal from './AiFillModal';
+import HeirsTab from './HeirsTab';
+import { heirProblems, signatureProgress, heirsOf, percentOk } from '@/lib/heirs';
 
 type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
 
@@ -94,7 +96,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
-  const [ptab, setPtab] = useState<'details' | 'checklist' | 'notes' | 'history'>('details');
+  const [ptab, setPtab] = useState<'details' | 'checklist' | 'heirs' | 'notes' | 'history'>('details');
+  const [heirMiss, setHeirMiss] = useState(false);
   const [showDone, setShowDone] = useState<Record<string, boolean>>({});
   const [aiOpen, setAiOpen] = useState(false);
   const [lists, setLists] = useState<{ acq: string[]; title: string[]; sources: string[] }>({ acq: [], title: [], sources: DEFAULT_SOURCES });
@@ -132,6 +135,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
 
   async function save() {
     if (!String(d.address || '').trim()) { setErr('Enter the property address.'); setPtab('details'); return; }
+    const hp = heirProblems(d);
+    if (hp.length) { setErr(`Heirs: ${hp.join('; ')}.`); setHeirMiss(true); setPtab('heirs'); return; }
     setBusy(true); setErr('');
     const now = new Date().toISOString();
     const out = withStageChange(row ? row.data : null, { ...d, updated_at: now }, now, me.name);
@@ -168,6 +173,11 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
     return <div key={f.k} className={`fld ${f.full ? 'full' : ''}`}><label htmlFor={id}>{f.label}</label>{input}</div>;
   }
 
+  const sig = signatureProgress(d);
+  const heirTabNote = sig.heirs
+    ? <span className={`n ${sig.total && sig.signed === sig.total ? 'okc' : ''}`}>{sig.total ? `${sig.signed}/${sig.total} signed` : sig.heirs}{!percentOk(heirsOf(d)) ? ' · % ≠ 100' : ''}</span>
+    : null;
+
   const stageUp = String(d.stage || '');
   const stageOpts = EDITABLE_STAGES.includes(stageUp) || !stageUp ? EDITABLE_STAGES : [stageUp, ...EDITABLE_STAGES];
 
@@ -191,6 +201,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
           <div className="ptabs" role="tablist">
             <button role="tab" aria-selected={ptab === 'details'} className={`tab ${ptab === 'details' ? 'on' : ''}`} onClick={() => setPtab('details')}>Details</button>
             <button role="tab" aria-selected={ptab === 'checklist'} className={`tab ${ptab === 'checklist' ? 'on' : ''}`} onClick={() => setPtab('checklist')}>Checklist <span className="n">{items.filter(i => i.state === 'todo' || i.state === 'late').length} open</span></button>
+            <button role="tab" aria-selected={ptab === 'heirs'} className={`tab ${ptab === 'heirs' ? 'on' : ''}`} onClick={() => setPtab('heirs')}>Heirs{heirTabNote}</button>
             <button role="tab" aria-selected={ptab === 'notes'} className={`tab ${ptab === 'notes' ? 'on' : ''}`} onClick={() => setPtab('notes')}>Notes{String(d.notes || '').trim() ? ' •' : ''}</button>
             {!isNew && <button role="tab" aria-selected={ptab === 'history'} className={`tab ${ptab === 'history' ? 'on' : ''}`} onClick={() => setPtab('history')}>History</button>}
           </div>
@@ -203,6 +214,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             {stageUp === 'CLOSED' && <div className="sec"><h3>Closing</h3><div className="grid">{CLOSED_FIELDS.map(field)}</div></div>}
             {stageUp === 'DEAD' && <div className="sec"><h3>Cancellation</h3><div className="grid">{DEAD_FIELDS.map(field)}</div></div>}
           </>}
+
+          {ptab === 'heirs' && <HeirsTab d={d} setD={setD} me={me} supabase={supabase} say={say} showMissing={heirMiss} />}
 
           {ptab === 'notes' && (
             <div className="sec">
