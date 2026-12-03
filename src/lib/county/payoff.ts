@@ -20,6 +20,9 @@ export type DocExtract = {
   legal_description: string | null;
   contacts?: { role: string; name: string; mailing_address: string | null; phone: string | null; email: string | null; fax: string | null }[];
   account_numbers?: string[];
+  /** Clerk file number and recording date stamped on the document (newer reads only). */
+  recording_number?: string | null;
+  recorded_date?: string | null;
 };
 
 export type LoanStatus = 'open' | 'no_extra_debt' | 'released' | 'likely_paid_off' | 'not_this_property' | 'unknown';

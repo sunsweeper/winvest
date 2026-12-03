@@ -37,8 +37,10 @@ export type CountyResult = {
   links: Link[];
   sources: SourceStatus[];
   error?: string;
-  /** Clerk PDFs saved on the deal, by file number (Harris). */
-  attachments?: Record<string, { path: string; size: number; pages?: string; at: string; by: string }>;
+  /** True when this county has no automatic pull: staff search the county site and upload the PDFs. */
+  manual?: boolean;
+  /** Clerk PDFs saved on the deal, by file number (Harris) or by upload id ("UP-…", with the original file name). */
+  attachments?: Record<string, { path: string; size: number; pages?: string; at: string; by: string; name?: string }>;
   attachErrors?: Record<string, string>;
   /** What the AI read off each attached PDF, by file number. */
   extracted?: Record<string, DocExtract | { error: string }>;
@@ -325,6 +327,41 @@ async function pullDallas(a: Addr, out: CountyResult) {
   out.links.push({ label: 'Dallas County District Clerk (lawsuits)', url: 'https://courtsportal.dallascounty.org/DALLASPROD' });
 }
 
+// ---------- Other Texas counties (staff download, the app reads) ----------
+
+// Counties whose clerk search runs on PublicSearch (Kofile/GovOS). It has a free name search, but blocks automated
+// requests, so the app links to a search prefilled with the owner's name and staff upload the PDFs they download.
+const PUBLICSEARCH: Record<string, string> = {
+  dallas: 'dallas', tarrant: 'tarrant', bexar: 'bexar', montgomery: 'montgomery', collin: 'collin', nueces: 'nueces',
+};
+const OTHER_CLERK: Record<string, Link> = {
+  'fort bend': { label: 'Fort Bend County Clerk records search', url: 'http://ccweb.co.fort-bend.tx.us/' },
+  galveston: { label: 'Galveston County Clerk records search', url: 'https://ava.fidlar.com/TXGalveston' },
+  brazoria: { label: 'Brazoria County Clerk records search (login required)', url: 'https://brazoriacountyclerktx.gov/search-records' },
+  travis: { label: 'Travis County Clerk records search', url: 'https://www.tccsearch.org/' },
+};
+/** "Fort Bend County, TX" → "fort bend". */
+export const countyKey = (name: string) => name.replace(/,.*$/, '').replace(/\s+county$/i, '').trim().toLowerCase();
+export const publicSearchUrl = (key: string, q: string) =>
+  `https://${PUBLICSEARCH[key]}.tx.publicsearch.us/results?department=RP&searchType=quickSearch&searchValue=${encodeURIComponent(q)}`;
+
+function manualLinks(out: CountyResult, sellerName: string) {
+  const key = countyKey(out.countyName);
+  const who = sellerName.trim() ? searchName(sellerName) : '';
+  if (PUBLICSEARCH[key]) {
+    if (who) out.links.push({ label: `${titleCase(key)} County Clerk: records for ${who} (free search)`, url: publicSearchUrl(key, who) });
+    out.links.push({ label: `${titleCase(key)} County Clerk records search`, url: `https://${PUBLICSEARCH[key]}.tx.publicsearch.us/` });
+  } else if (OTHER_CLERK[key]) {
+    out.links.push(OTHER_CLERK[key]);
+  }
+  if (key && !/unknown|outside/.test(key)) {
+    out.links.push({ label: `TexasFile: ${titleCase(key)} County records ($1 a page, every Texas county)`, url: `https://www.texasfile.com/search/texas/${key.replace(/\s+/g, '-')}-county/county-clerk-records/` });
+  } else {
+    out.links.push({ label: 'TexasFile: county records ($1 a page, every Texas county)', url: 'https://www.texasfile.com/search/texas/' });
+  }
+}
+const titleCase = (s: string) => s.replace(/\b\w/g, c => c.toUpperCase());
+
 // ---------- Flags ----------
 
 function addFlags(out: CountyResult, sellerName: string) {
@@ -375,7 +412,13 @@ export async function pullCountyRecords(input: { address: string; sellerName?: s
     const c = await detectCounty(input.address, a);
     out.county = c.county; out.countyName = c.name; out.countySource = c.source;
   }
-  if (!out.county) { out.error = `Automatic county records are set up for Harris and Dallas counties only. This address looks like ${out.countyName}.`; return out; }
+  if (!out.county) {
+    if (/Outside Texas/.test(out.countyName)) { out.error = `County records cover Texas only. This address looks like ${out.countyName}.`; return out; }
+    out.manual = true;
+    manualLinks(out, input.sellerName || '');
+    out.sources.push({ name: out.countyName && out.countyName !== 'Unknown' ? `${out.countyName.replace(/, TX$/, '')} records` : 'County records', ok: false, note: 'No automatic pull for this county yet: download the documents from the links and upload them here.' });
+    return out;
+  }
   if (out.county === 'harris') await pullHarris(a, out);
   else await pullDallas(a, out);
   addFlags(out, input.sellerName || '');

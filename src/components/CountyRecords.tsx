@@ -1,10 +1,11 @@
 'use client';
-// "County" tab on a deal: public records pulled from the county websites (Harris and Dallas for now).
+// "County" tab on a deal: public records pulled from the county websites (Harris and Dallas), plus PDFs staff upload
+// from any other county's clerk site.
 // A screening tool, not a title search: what the county sites show today, with links to check the source.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { CountyResult } from '@/lib/county/fetchers';
-import { attachFiles, startRun } from '@/lib/county/pipeline';
+import { attachFiles, removeUpload, startRun, uploadFiles } from '@/lib/county/pipeline';
 import { runActive, type RunStatus } from '@/lib/county/pick';
 import PayoffBox from './PayoffBox';
 import type { Me } from './TrackerApp';
@@ -69,6 +70,31 @@ export default function CountyRecords({ dealId, address, deal, me }: { dealId: s
     setAttaching(x => { const n = new Set(x); files.forEach(f => n.delete(f)); return n; });
   }
 
+  const [upMsg, setUpMsg] = useState('');
+  const [uploading, setUploading] = useState(false);
+  async function upload(list: FileList | null) {
+    const files = [...(list || [])];
+    if (!files.length || !res) return;
+    const bad = files.filter(f => !/\.pdf$/i.test(f.name));
+    if (bad.length) { setUpMsg(`Only PDFs can be read: ${bad.map(f => f.name).join(', ')}.`); return; }
+    setUpMsg(''); setUploading(true);
+    try {
+      const r = await uploadFiles(dealId, files, res, async (path, token, f) => {
+        const { error } = await supabase.storage.from('county-docs').uploadToSignedUrl(path, token, f, { contentType: 'application/pdf' });
+        if (error) throw new Error(`Could not upload ${f.name}: ${error.message}`);
+      }, (cur, n) => { setRes(cur); setUpMsg(`Uploaded ${n} of ${files.length}…`); });
+      setRes(r);
+      setUpMsg(`${files.length} document${files.length > 1 ? 's' : ''} uploaded. Click “Read & estimate payoff” when you have them all.`);
+    } catch (e) {
+      setUpMsg((e as Error).message);
+    }
+    setUploading(false);
+  }
+  async function remove(file: string) {
+    if (!res) return;
+    try { setRes(await removeUpload(dealId, file, res)); setUpMsg('Removed.'); } catch (e) { setUpMsg((e as Error).message); }
+  }
+
   function openDoc(path: string) {
     window.open('/api/county-records/doc?path=' + encodeURIComponent(path), '_blank', 'noopener');
   }
@@ -77,6 +103,42 @@ export default function CountyRecords({ dealId, address, deal, me }: { dealId: s
   const docs = res?.clerk?.docs || [];
   const shown = docs.filter(d => filter === 'all' ? true : filter === 'legal' ? d.via.includes('Legal:') : ['lien', 'foreclosure', 'lis_pendens'].includes(d.kind));
   const visible = showAll ? shown : shown.slice(0, 15);
+
+  const uploads = Object.entries(res?.attachments || {}).filter(([f]) => f.startsWith('UP-'));
+  const readState = (f: string) => { const x = res?.extracted?.[f]; return !x ? 'not read yet' : 'error' in x ? 'could not read' : (x.summary || 'read'); };
+  const uploadBox = res && (
+    <div className="cr-upload">
+      <h3 style={{ marginTop: 14 }}>{res.manual ? 'Documents from the county site' : 'Upload documents'}</h3>
+      {res.manual ? (
+        <ol className="panel-note cr-steps">
+          <li>Open the county search{res.links.length ? <>: {res.links.slice(0, 2).map((l, i) => <span key={l.url}>{i > 0 && ' or '}<a href={l.url} target="_blank" rel="noopener noreferrer">{l.label} ↗</a></span>)}</> : ' for this county'}.</li>
+          <li>Download the deeds, deeds of trust, releases, liens, judgments and lis pendens for this property and owner. Free unofficial (watermarked) copies are fine.</li>
+          <li>Drop the PDFs here. The AI reads them and estimates the payoff.</li>
+        </ol>
+      ) : (
+        <p className="panel-note">Have a document the automatic pull missed (or a Dallas clerk PDF)? Upload it and the AI reads it with the rest.</p>
+      )}
+      <label className={`cr-drop ${uploading ? 'busy' : ''}`}
+        onDragOver={e => e.preventDefault()}
+        onDrop={e => { e.preventDefault(); if (!uploading) void upload(e.dataTransfer.files); }}>
+        <input id={`cr-up-${dealId}`} type="file" accept="application/pdf,.pdf" multiple hidden disabled={uploading || working} onChange={e => { void upload(e.target.files); e.target.value = ''; }} />
+        {uploading ? 'Uploading…' : 'Drop PDFs here or click to choose'}
+      </label>
+      {uploads.length > 0 && (
+        <ul className="cr-uplist">
+          {uploads.map(([f, a]) => (
+            <li key={f}>
+              <button className="linkish" onClick={() => openDoc(a.path)}>📄 {a.name || f}</button>
+              <span className="small muted"> · {readState(f)}</span>
+              {(me.role === 'admin' || (a.by === me.name || a.by === me.email)) && <button className="btn sm" style={{ marginLeft: 6 }} disabled={working || uploading} onClick={() => void remove(f)}>Remove</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {uploads.length > 0 && <button className="btn primary sm" disabled={working || uploading} onClick={reanalyze}>Read &amp; estimate payoff</button>}
+      {upMsg && <p className="panel-note" style={{ color: /uploaded|Removed|Uploaded/.test(upMsg) ? 'var(--green)' : 'var(--red)' }}>{upMsg}</p>}
+    </div>
+  );
 
   return (
     <div className="sec county">
@@ -101,13 +163,14 @@ export default function CountyRecords({ dealId, address, deal, me }: { dealId: s
       {stale && <div className="cr-flag amber">The deal address changed since this pull. Refresh to update.</div>}
       {err && <div className="err" style={{ margin: '8px 0' }}>{err}</div>}
       {!res && loaded && !working && (
-        <p className="panel-note">Pulls owner, legal description, values and taxes owed, plus (Harris) deeds, mortgages, liens and lis pendens from the clerk, straight from the county websites. Free public data; a screening tool, not a title search.</p>
+        <p className="panel-note">Pulls owner, legal description, values and taxes owed, plus (Harris) deeds, mortgages, liens and lis pendens from the clerk, straight from the county websites. Other Texas counties get a prefilled link to the county search and a place to upload the PDFs, which the AI reads the same way. Free public data; a screening tool, not a title search.</p>
       )}
 
       {res && <>
         {res.error && <div className="cr-flag amber">{res.error}</div>}
-        {(res.payoff || (res.county && !working)) && <PayoffBox res={res} deal={deal} me={me} onChange={setRes} working={working} onRun={reanalyze} onOpen={file => res.attachments?.[file] && openDoc(res.attachments[file].path)} />}
+        {(res.payoff || ((res.county || Object.keys(res.attachments || {}).length > 0) && !working)) && <PayoffBox res={res} deal={deal} me={me} onChange={setRes} working={working} onRun={reanalyze} onOpen={file => res.attachments?.[file] && openDoc(res.attachments[file].path)} />}
         {res.flags.length > 0 && <div className="cr-flags">{res.flags.map((f, i) => <div key={i} className={`cr-flag ${f.level}`}>{f.text}</div>)}</div>}
+        {res.manual && uploadBox}
 
         {res.account && (
           <div className="cr-grid">
@@ -190,6 +253,8 @@ export default function CountyRecords({ dealId, address, deal, me }: { dealId: s
             {res.clerk.note && <p className="panel-note">{res.clerk.note}</p>}
           </div>
         )}
+
+        {!res.manual && uploadBox}
 
         {res.links.length > 0 && (
           <div className="cr-links">

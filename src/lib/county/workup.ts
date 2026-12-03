@@ -78,7 +78,8 @@ export async function runWorkup(admin: SupabaseClient, o: { dealId: string; by: 
       await status('pull', 'Pulling county records…');
       rec = await pullAndSave(admin, o.dealId, o.county ?? null, o.by);
     }
-    if (!rec.county) { await status('skipped', 'Not a Harris or Dallas County address.', { ms: Date.now() - t0 }); return; }
+    // Counties without an automatic pull stop here until staff upload documents.
+    if (!rec.county && !Object.keys(rec.attachments || {}).length) { await status('skipped', 'No automatic pull for this county. Upload the clerk PDFs to get a payoff estimate.', { ms: Date.now() - t0 }); return; }
 
     // Download in batches of 4; the AI starts reading each batch as soon as it lands.
     const reading: Promise<unknown>[] = [];
