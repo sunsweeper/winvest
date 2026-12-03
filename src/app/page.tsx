@@ -8,5 +8,5 @@ export default async function Home() {
   const me = await currentProfile();
   if (!me) redirect('/login');
   if (!me.active) redirect('/login?off=1');
-  return <TrackerApp me={{ id: me.id, name: me.full_name || me.email, role: me.role as 'admin' | 'user' }} />;
+  return <TrackerApp me={{ id: me.id, name: me.full_name || me.email, role: me.role as 'admin' | 'user', email: me.email }} />;
 }

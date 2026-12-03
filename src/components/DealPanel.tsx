@@ -9,6 +9,8 @@ import type { DealRow, Me } from './TrackerApp';
 import AiFillModal from './AiFillModal';
 import HeirsTab from './HeirsTab';
 import { heirProblems, signatureProgress, heirsOf, percentOk, HEIR_BUCKET } from '@/lib/heirs';
+import { startRun } from '@/lib/county/pipeline';
+import CountyRecords from './CountyRecords';
 
 type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
 
@@ -96,7 +98,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
-  const [ptab, setPtab] = useState<'details' | 'checklist' | 'heirs' | 'notes' | 'history'>('details');
+  const [ptab, setPtab] = useState<'details' | 'checklist' | 'heirs' | 'notes' | 'county' | 'history'>('details');
   const [heirMiss, setHeirMiss] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [filesToDelete, setFilesToDelete] = useState<string[]>([]);
@@ -152,6 +154,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
       if (error) console.warn('[heirs] stored copy not deleted', error.message);
     }
     say(isNew ? 'Deal added' : 'Deal saved');
+    // New deal: start the county workup in the background (Harris/Dallas only; others stop after the county check).
+    if (isNew) void startRun(String(out.id)).catch(() => { /* shown in the County tab */ });
     onClose();
   }
 
@@ -211,6 +215,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             <button role="tab" aria-selected={ptab === 'checklist'} className={`tab ${ptab === 'checklist' ? 'on' : ''}`} onClick={() => setPtab('checklist')}>Checklist <span className="n">{items.filter(i => i.state === 'todo' || i.state === 'late').length} open</span></button>
             <button role="tab" aria-selected={ptab === 'heirs'} className={`tab ${ptab === 'heirs' ? 'on' : ''}`} onClick={() => setPtab('heirs')}>Heirs{heirTabNote}</button>
             <button role="tab" aria-selected={ptab === 'notes'} className={`tab ${ptab === 'notes' ? 'on' : ''}`} onClick={() => setPtab('notes')}>Notes{String(d.notes || '').trim() ? ' •' : ''}</button>
+            {!isNew && <button role="tab" aria-selected={ptab === 'county'} className={`tab ${ptab === 'county' ? 'on' : ''}`} onClick={() => setPtab('county')}>County</button>}
             {!isNew && <button role="tab" aria-selected={ptab === 'history'} className={`tab ${ptab === 'history' ? 'on' : ''}`} onClick={() => setPtab('history')}>History</button>}
           </div>
         </div>
@@ -269,6 +274,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
               })}
             </div>
           )}
+
+          {ptab === 'county' && !isNew && <CountyRecords dealId={d.id} address={String(row?.data.address || '')} deal={row?.data || d} me={me} />}
 
           {ptab === 'history' && !isNew && (
             <div className="sec">

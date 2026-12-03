@@ -5,6 +5,7 @@ import {
   checklistSummary, stageLabel, nextTask, activityAge, agoText, usDate, phaseOf, type Deal,
 } from '@/lib/dealModel';
 import type { DealRow } from './TrackerApp';
+import { PayoffIcon } from './PayoffIcon';
 import { signatureProgress } from '@/lib/heirs';
 
 /** "Heirs 3/7 signed" under the address, only on deals that have heirs. */
@@ -226,7 +227,7 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
             <tbody>
               {shown.map(({ id, data: d }) => (
                 <tr key={id} className="tinted" onClick={() => onOpen(id)} style={{ ['--st' as string]: STAGE_ROW[String(d.stage)] || '#fff' }}>
-                  <td className="addr">{d.address || '—'}</td>
+                  <td className="addr">{d.address || '—'}<PayoffIcon dealId={id} /></td>
                   <td><TypeBadge t={d.deal_type} /></td>
                   <td className="small">{d.seller_name || d.owner_name || '—'}</td>
                   <td className="small nowrap">{d.phone || '—'}</td>
@@ -342,7 +343,7 @@ function Row({ r, today, onOpen, onMemo, drag }: {
     >
       <td className="grip" onClick={e => e.stopPropagation()} title={drag ? 'Drag to reorder' : 'Choose "Sort: my order" to drag rows'}>⠿</td>
       <td>
-        <div className="addr">{d.address || '—'}<HeirChip d={d} /></div>
+        <div className="addr">{d.address || '—'}<PayoffIcon dealId={r.id} /><HeirChip d={d} /></div>
         <div className="sub2">
           {d.seller_name || d.owner_name || '—'}
           {d.phone && <> · <a href={`tel:${d.phone}`} onClick={e => e.stopPropagation()} className="nowrap">{d.phone}</a></>}
@@ -395,7 +396,7 @@ function Card({ r, today, onOpen }: { r: DealRow; today: Date; onOpen: (id: stri
   const st = STAGES[String(d.stage)];
   return (
     <div className="card" style={{ ['--c' as string]: st?.color || '#999' }} onClick={() => onOpen(r.id)}>
-      <b>{d.address || '—'}<HeirChip d={d} /></b>
+      <b>{d.address || '—'}<PayoffIcon dealId={r.id} /><HeirChip d={d} /></b>
       <div className="row"><StageBadge stage={d.stage} /><TypeBadge t={d.deal_type} /><span className="price">{money(d.contract_price)}</span>{dtcPill(d, today)}</div>
       <div className="small">{d.seller_name || '—'} {d.phone && <a href={`tel:${d.phone}`} onClick={e => e.stopPropagation()}>{d.phone}</a>}</div>
       <div className="small next"><NextTaskCell d={d} today={today} /></div>
