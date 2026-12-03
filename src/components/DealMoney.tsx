@@ -19,7 +19,7 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/;
 export function moneyProblems(d: Deal): string[] {
   const out: string[] = [];
   const exps = Array.isArray(d.expenses) ? (d.expenses as Any[]) : [];
-  if (exps.some(e => e && (money(e.amount) || String(e.description || '').trim() || e.category) && !expensePaidOn(e))) out.push('enter the Paid on date for every deal expense');
+  if (exps.some(e => e && (money(e.amount) || String(e.description || '').trim() || e.category) && (e.paid_on_cleared || !expensePaidOn(e)))) out.push('enter the Paid on date for every deal expense');
   const sp = d.split as Any;
   if (sp && Array.isArray(sp.parts) && !splitValid(sp.parts)) out.push('the partner split must total 100% with one business share');
   return out;
@@ -27,7 +27,7 @@ export function moneyProblems(d: Deal): string[] {
 /** Drop blank expense rows and store amounts as numbers before saving. */
 export function cleanExpenses(d: Deal): Deal {
   if (!Array.isArray(d.expenses)) return d;
-  const expenses = (d.expenses as Any[]).filter(e => e && (money(e.amount) || String(e.description || '').trim() || e.category)).map(e => ({ ...e, amount: money(e.amount) }));
+  const expenses = (d.expenses as Any[]).filter(e => e && (money(e.amount) || String(e.description || '').trim() || e.category)).map(e => { const { paid_on_cleared: _c, ...rest } = e; void _c; return { ...rest, amount: money(e.amount) }; });
   return { ...d, expenses };
 }
 
@@ -37,7 +37,7 @@ export function DealExpenses({ d, setD }: { d: Deal; setD: (f: (x: Deal) => Deal
   const put = (list: Any[]) => setD(x => ({ ...x, expenses: list }));
   const edit = (i: number, k: string, v: unknown) => put(exps.map((e, j) => {
     if (j !== i) return e;
-    if (k === 'paid_on') { const n = { ...e, paid_on: v }; delete n.paid_on_default; return n; }
+    if (k === 'paid_on') { const n = { ...e, paid_on: v }; delete n.paid_on_default; if (v) delete n.paid_on_cleared; else n.paid_on_cleared = true; return n; }
     return { ...e, [k]: v };
   }));
   const add = () => put([...exps, { id: newId(), category: '', description: '', amount: '', paid_on: todayYmd(), created_at: new Date().toISOString() }]);
@@ -47,7 +47,7 @@ export function DealExpenses({ d, setD }: { d: Deal; setD: (f: (x: Deal) => Deal
       {exps.length ? (
         <div className="exp-list">
           {exps.map((e, i) => {
-            const paid = expensePaidOn(e), dflt = !!(e.paid_on_default || !e.paid_on);
+            const paid = e.paid_on_cleared ? '' : expensePaidOn(e), dflt = !!(e.paid_on_default || !e.paid_on);
             return (
               <div key={e.id || i} className="exp-row">
                 <select aria-label="Category" value={e.category || ''} onChange={ev => edit(i, 'category', ev.target.value)}>
@@ -80,6 +80,7 @@ export function DealSplit({ d, setD, me }: { d: Deal; setD: (f: (x: Deal) => Dea
   const sp = d.split as Any;
   const confirmed = !!(sp && Array.isArray(sp.parts));
   const [draft, setDraft] = useState<Any[]>(() => JSON.parse(JSON.stringify(confirmed && splitValid(sp.parts) ? sp.parts : DEFAULT_SPLIT)));
+  const [pctText, setPctText] = useState<Record<number, string>>({});
   if (me.role !== 'admin') return null;
   const linked = loans.some(l => l && String(l.deal_id) === String(d.id));
   const fin = String(d.financing_provided || '');
@@ -87,12 +88,15 @@ export function DealSplit({ d, setD, me }: { d: Deal; setD: (f: (x: Deal) => Dea
   const s = dealSplit({ ...d, split: { parts } }, { linked });
   const ok = splitValid(parts);
   const totalPct = Math.round(parts.reduce((t: number, p: Any) => t + (+p.pct || 0), 0) * 100) / 100;
-  const setPct = (i: number, v: string) => {
+  const setPct = (i: number, raw: string) => {
+    const v = raw.replace(/[^0-9.]/g, '');
+    setPctText(t => ({ ...t, [i]: v }));
     const next = parts.map((p: Any, j: number) => (j === i ? { ...p, pct: money(v) } : p));
     if (confirmed) setD(x => ({ ...x, split: { ...(x.split as Any), parts: next, at: new Date().toISOString(), by: me.name } }));
     else setDraft(next);
   };
   const reset = () => {
+    setPctText({});
     const def = JSON.parse(JSON.stringify(DEFAULT_SPLIT));
     if (confirmed) setD(x => ({ ...x, split: { ...(x.split as Any), parts: def, at: new Date().toISOString(), by: me.name } })); else setDraft(def);
   };
@@ -126,7 +130,7 @@ export function DealSplit({ d, setD, me }: { d: Deal; setD: (f: (x: Deal) => Dea
           {parts.map((p: Any, i: number) => (
             <tr key={p.key || p.name}>
               <td>{p.name}{p.business ? <span className="muted small"> (retained)</span> : null}</td>
-              <td><input aria-label={`${p.name} %`} inputMode="decimal" value={String(p.pct)} onChange={e => setPct(i, e.target.value)} /> %</td>
+              <td><input aria-label={`${p.name} %`} inputMode="decimal" value={pctText[i] ?? String(p.pct)} onChange={e => setPct(i, e.target.value)} onBlur={() => setPctText(t => { const n = { ...t }; delete n[i]; return n; })} /> %</td>
               <td className="num">{pAmt(p)}</td>
             </tr>
           ))}

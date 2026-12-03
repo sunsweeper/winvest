@@ -42,11 +42,14 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing, onUp
   const [payoff, setPayoff] = useState<PayoffLite>(null);
   useEffect(() => {
     let live = true;
-    void supabase.from('records').select('payoff:data->payoff').eq('collection', 'county_records').eq('id', d.id).maybeSingle()
-      .then(({ data }) => { const p = (data as { payoff?: PayoffLite } | null)?.payoff; if (live) setPayoff(p && typeof p.high === 'number' ? p : null); });
+    void supabase.from('records').select('payoff:data->payoff, addr:data->>address').eq('collection', 'county_records').eq('id', d.id).maybeSingle()
+      .then(({ data }) => { const row = data as { payoff?: PayoffLite; addr?: string | null } | null; const p = row?.payoff;
+        if (live) setPayoff(p && typeof p.high === 'number' ? { ...p, addr: String(row?.addr || '') } : null); });
     return () => { live = false; };
   }, [supabase, d.id]);
-  const proceeds = heirProceeds(d, payoff);
+  // A County estimate pulled for an older address doesn't describe this property: fall back to the mortgage balance.
+  const countyStale = !!payoff && payoff.addr?.trim().toLowerCase() !== String(d.address || '').trim().toLowerCase();
+  const proceeds = heirProceeds(d, countyStale ? null : payoff);
   const b = proceeds.basis;
   const prog = signatureProgress(d);
 
@@ -136,7 +139,7 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing, onUp
         <div className="heirs-basis">
           <div><b>Estimated net to heirs {usd(proceeds.amount ?? 0)}</b> = contract price {usd(b.price)}
             {' '}− {b.payoffFrom === 'county' ? <>payoffs {usd(b.payoff)} <span className="muted">(County tab estimate, high end: open and unclear loans, liens and back taxes)</span></>
-              : b.payoffFrom === 'mortgage' ? <>mortgage balance {usd(b.payoff)} <span className="muted">(typed on the deal; liens and taxes not checked: run the County tab)</span></>
+              : b.payoffFrom === 'mortgage' ? <>mortgage balance {usd(b.payoff)} <span className="muted">(typed on the deal; liens and taxes not checked: {countyStale ? 'the County estimate is for an older address, refresh' : 'run'} the County tab)</span></>
               : <>$0 payoffs <span className="late">(no county estimate and no mortgage balance entered)</span></>}
             {' '}− closing costs {usd(b.closing)} <span className="muted">({b.closingFrom === 'typed' ? 'typed below' : `${DEFAULT_CLOSING_PCT}% estimate`})</span>
             {b.price - b.payoff - b.closing < 0 ? <span className="late"> · owed is more than the price, so heirs get $0</span> : null}
