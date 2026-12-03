@@ -79,7 +79,7 @@ export const percentOk = (heirs: Heir[]) => Math.abs(percentTotal(heirs) - 100) 
 export const DEFAULT_CLOSING_PCT = 2;
 
 /** The county payoff estimate (County tab), when there is one: high = every open and unclear loan, lien and tax. */
-export type PayoffLite = { low: number; high: number; at?: string; confidence?: string } | null | undefined;
+export type PayoffLite = { low: number; high: number; at?: string; confidence?: string; addr?: string } | null | undefined;
 
 export interface ProceedsBasis {
   price: number;
