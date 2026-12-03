@@ -11,6 +11,7 @@ import HeirsTab from './HeirsTab';
 import { heirProblems, signatureProgress, heirsOf, percentOk, HEIR_BUCKET } from '@/lib/heirs';
 import { startRun } from '@/lib/county/pipeline';
 import CountyRecords from './CountyRecords';
+import { DealExpenses, DealSplit, moneyProblems, cleanExpenses } from './DealMoney';
 
 type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
 
@@ -70,8 +71,12 @@ const SECTIONS: { title: string; fields: F[] }[] = [
 ];
 const CLOSED_FIELDS: F[] = [
   { k: 'actual_close_date', label: 'Actual Close Date', type: 'date' },
-  { k: 'all_parties_funded', label: 'All Parties Funded?', type: 'yesno' },
-  { k: 'close_type', label: 'Close Type' },
+  { k: 'close_type', label: 'Close Type', type: 'select', opts: ['', 'Assignment', 'Settlement'] },
+  { k: 'all_parties_funded', label: 'All Parties Funded?', type: 'select', opts: ['', 'Yes', 'No', 'Partial'] },
+];
+const SETTLEMENT_FIELDS: F[] = [
+  { k: 'settlement_reason', label: 'Settlement Reason', type: 'select', opts: ['', 'Memo Filed', 'Lis Pendens', 'Contract Settlement', 'EMD Settlement', 'Other'] },
+  { k: 'settlement_reason_other', label: 'Settlement Description', full: true },
 ];
 const DEAD_FIELDS: F[] = [
   { k: 'cancellation_date', label: 'Cancellation Date', type: 'date' },
@@ -142,9 +147,11 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
     if (uploading) { setErr('Wait for the signed copy to finish uploading, then save.'); return; }
     const hp = heirProblems(d);
     if (hp.length) { setErr(`Heirs: ${hp.join('; ')}.`); setHeirMiss(true); setPtab('heirs'); return; }
+    const mp = moneyProblems(d);
+    if (mp.length) { setErr(`Deal money: ${mp.join('; ')}.`); setPtab('details'); return; }
     setBusy(true); setErr('');
     const now = new Date().toISOString();
-    const out = withStageChange(row ? row.data : null, { ...d, updated_at: now }, now, me.name);
+    const out = withStageChange(row ? row.data : null, { ...cleanExpenses(d), updated_at: now }, now, me.name);
     const e = await onSave(out, { isNew, expectUpdatedAt: row?.updated_at });
     setBusy(false);
     if (e) { setErr(e); return; }
@@ -224,8 +231,13 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             {SECTIONS.map(s => (
               <div key={s.title} className="sec"><h3>{s.title}</h3><div className="grid">{s.fields.filter(f => !f.admin || me.role === 'admin').map(field)}</div></div>
             ))}
-            {stageUp === 'CLOSED' && <div className="sec"><h3>Closing</h3><div className="grid">{CLOSED_FIELDS.map(field)}</div></div>}
+            {stageUp === 'CLOSED' && <div className="sec"><h3>Closing</h3><div className="grid">
+              {[...CLOSED_FIELDS, ...(d.close_type === 'Settlement' ? SETTLEMENT_FIELDS.filter(f => f.k !== 'settlement_reason_other' || d.settlement_reason === 'Other') : [])]
+                .filter(f => !f.admin || me.role === 'admin').map(field)}
+            </div></div>}
             {stageUp === 'DEAD' && <div className="sec"><h3>Cancellation</h3><div className="grid">{DEAD_FIELDS.map(field)}</div></div>}
+            <DealExpenses d={d} setD={setD} />
+            {stageUp === 'CLOSED' && me.role === 'admin' && <DealSplit d={d} setD={setD} me={me} />}
           </>}
 
           {ptab === 'heirs' && <HeirsTab d={d} setD={setD} me={me} supabase={supabase} say={say} showMissing={heirMiss}

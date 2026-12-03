@@ -1,11 +1,11 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Deal } from '@/lib/dealModel';
 import type { Me } from './TrackerApp';
 import {
   heirsOf, newHeirId, percentTotal, percentOk, pct, heirProceeds, signatureProgress, missingFields, mailingLine,
-  signedCopyPath, HEIR_BUCKET, HEIR_DOC_SUGGESTIONS, RELATIONSHIPS, type Heir, type HeirDoc,
+  signedCopyPath, HEIR_BUCKET, HEIR_DOC_SUGGESTIONS, RELATIONSHIPS, DEFAULT_CLOSING_PCT, type Heir, type HeirDoc, type PayoffLite,
 } from '@/lib/heirs';
 
 const todayYmd = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
@@ -38,7 +38,16 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing, onUp
 
   const total = percentTotal(heirs);
   const ok = percentOk(heirs);
-  const proceeds = heirProceeds(d);
+  // The County tab's payoff estimate, when there is one (it covers every open loan, lien and back tax it found).
+  const [payoff, setPayoff] = useState<PayoffLite>(null);
+  useEffect(() => {
+    let live = true;
+    void supabase.from('records').select('payoff:data->payoff').eq('collection', 'county_records').eq('id', d.id).maybeSingle()
+      .then(({ data }) => { const p = (data as { payoff?: PayoffLite } | null)?.payoff; if (live) setPayoff(p && typeof p.high === 'number' ? p : null); });
+    return () => { live = false; };
+  }, [supabase, d.id]);
+  const proceeds = heirProceeds(d, payoff);
+  const b = proceeds.basis;
   const prog = signatureProgress(d);
 
   function addHeir() {
@@ -120,9 +129,25 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing, onUp
           <input id="f-heir_proceeds" inputMode="decimal" value={String(d.heir_proceeds ?? '')}
             placeholder={proceeds.estimated && proceeds.amount !== null ? `Est. ${usd(proceeds.amount)}` : 'From settlement statement'}
             onChange={e => { const v = e.target.value.replace(/[^0-9.]/g, ''); setD(x => ({ ...x, heir_proceeds: v })); }} />
-          {proceeds.estimated && proceeds.amount !== null && <span className="muted small">Estimate: contract price minus mortgage balance</span>}
+          {!proceeds.estimated && <span className="muted small">Typed amount (settlement statement). Clear it to use the estimate.</span>}
         </div>
       </div>
+      {heirs.length > 0 && proceeds.estimated && b && (
+        <div className="heirs-basis">
+          <div><b>Estimated net to heirs {usd(proceeds.amount ?? 0)}</b> = contract price {usd(b.price)}
+            {' '}− {b.payoffFrom === 'county' ? <>payoffs {usd(b.payoff)} <span className="muted">(County tab estimate, high end: open and unclear loans, liens and back taxes)</span></>
+              : b.payoffFrom === 'mortgage' ? <>mortgage balance {usd(b.payoff)} <span className="muted">(typed on the deal; liens and taxes not checked: run the County tab)</span></>
+              : <>$0 payoffs <span className="late">(no county estimate and no mortgage balance entered)</span></>}
+            {' '}− closing costs {usd(b.closing)} <span className="muted">({b.closingFrom === 'typed' ? 'typed below' : `${DEFAULT_CLOSING_PCT}% estimate`})</span>
+            {b.price - b.payoff - b.closing < 0 ? <span className="late"> · owed is more than the price, so heirs get $0</span> : null}
+          </div>
+          <div className="heirs-cc">
+            <label htmlFor="f-heir_closing_costs">Seller closing costs ($)</label>
+            <input id="f-heir_closing_costs" inputMode="decimal" value={String(d.heir_closing_costs ?? '')} placeholder={`${DEFAULT_CLOSING_PCT}% = ${usd(Math.round(b.price * DEFAULT_CLOSING_PCT) / 100)}`}
+              onChange={e => { const v = e.target.value.replace(/[^0-9.]/g, ''); setD(x => ({ ...x, heir_closing_costs: v })); }} />
+          </div>
+        </div>
+      )}
 
       {heirs.map((h, i) => {
         const p = pct(h);

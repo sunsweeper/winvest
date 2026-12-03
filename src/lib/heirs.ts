@@ -73,14 +73,41 @@ export function percentTotal(heirs: Heir[]) {
 /** True when the shares add up to 100% (within a hundredth, so 33.33 × 3 counts). */
 export const percentOk = (heirs: Heir[]) => Math.abs(percentTotal(heirs) - 100) < 0.015;
 
-/** Proceeds to split among the heirs: the amount typed on the Heirs tab, otherwise
- *  contract price minus mortgage balance (an estimate; title's settlement statement is the real number). */
-export function heirProceeds(d: Deal): { amount: number | null; estimated: boolean } {
+/** Default seller closing costs when none is typed: 2% of the contract price (Texas seller side without agent
+ *  commissions: owner's title policy, half the escrow fee, recording, releases). An estimate; title's settlement
+ *  statement is the real number. */
+export const DEFAULT_CLOSING_PCT = 2;
+
+/** The county payoff estimate (County tab), when there is one: high = every open and unclear loan, lien and tax. */
+export type PayoffLite = { low: number; high: number; at?: string; confidence?: string } | null | undefined;
+
+export interface ProceedsBasis {
+  price: number;
+  payoff: number;
+  payoffFrom: 'county' | 'mortgage' | 'none';
+  closing: number;
+  closingFrom: 'typed' | 'default';
+}
+
+/** Proceeds to split among the heirs. The amount typed on the Heirs tab wins (from title's settlement statement).
+ *  Otherwise an estimate: contract price − everything owed against the house − seller closing costs, where
+ *  "everything owed" is the County tab's payoff estimate (its high end: open and unclear loans, liens and taxes),
+ *  or the mortgage balance typed on the deal when there is no county estimate. */
+export function heirProceeds(d: Deal, payoff?: PayoffLite): { amount: number | null; estimated: boolean; basis: ProceedsBasis | null } {
   const typed = n(d.heir_proceeds);
-  if (typed !== null) return { amount: typed, estimated: false };
+  if (typed !== null) return { amount: typed, estimated: false, basis: null };
   const price = n(d.contract_price);
-  if (price === null) return { amount: null, estimated: true };
-  return { amount: price - (n(d.mortgage_balance) ?? 0), estimated: true };
+  if (price === null) return { amount: null, estimated: true, basis: null };
+  const mb = n(d.mortgage_balance);
+  const hasCounty = !!payoff && Number.isFinite(payoff.high);
+  const owed = hasCounty ? payoff!.high : (mb ?? 0);
+  const cTyped = n(d.heir_closing_costs);
+  const closing = cTyped !== null ? cTyped : Math.round(price * DEFAULT_CLOSING_PCT) / 100;
+  const basis: ProceedsBasis = {
+    price, payoff: owed, payoffFrom: hasCounty ? 'county' : mb !== null ? 'mortgage' : 'none',
+    closing, closingFrom: cTyped !== null ? 'typed' : 'default',
+  };
+  return { amount: Math.max(0, price - owed - closing), estimated: true, basis };
 }
 
 /** Signature progress across every heir's documents. */
