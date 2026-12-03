@@ -46,8 +46,9 @@ const EXTRACT_SCHEMA = {
       },
     },
     account_numbers: { type: 'array', items: { type: 'string' } },
-    recording_number: nullable('string'),
-    recorded_date: nullable('string'),
+    // Plain strings ("" when not shown): structured outputs allow at most 16 nullable fields per schema.
+    recording_number: { type: 'string' },
+    recorded_date: { type: 'string' },
   },
   required: ['recording_number', 'recorded_date', 'contacts', 'account_numbers', 'readable', 'doc_kind', 'summary', 'instrument_date', 'grantors_or_borrowers', 'grantees_lenders_or_claimants', 'principal_amount', 'interest_rate_pct', 'maturity_date', 'loan_type', 'claim_amount', 'references', 'property_address', 'legal_description'],
 };
@@ -58,7 +59,7 @@ Return only what the pages actually show. Use null when a value is not on these 
 - interest_rate_pct: only if the pages state the rate (e.g. 4.25). Texas deeds of trust usually do not.
 - claim_amount: the amount owed on a lien, judgment, HOA lien, tax lien or mechanic's lien, if stated.
 - references: every earlier recorded instrument this document releases, assigns, modifies, forecloses on or refers to, with its clerk file number (e.g. RP-2019-123456 or 20190123456), date and amount when shown.
-- recording_number / recorded_date: the clerk's file or instrument number and recording date stamped on the document, if shown.
+- recording_number / recorded_date: the clerk's file or instrument number and recording date (YYYY-MM-DD) stamped on the document; empty string if not shown.
 - summary: one plain-English sentence on what this document does.
 - contacts: every party with contact details on the pages: lender, servicer, lienholder, claimant, their attorney or trustee, and the "return to" / "after recording return to" party. role = how the document names them. Copy mailing address, phone, email and fax exactly as printed; null if not shown.
 - account_numbers: loan numbers, account numbers, MIN (MERS) numbers, case/cause numbers and HOA account numbers printed on the pages, each prefixed with what it is (e.g. "Loan #12345", "MIN 1000…", "Cause No. 2024-12345").
@@ -110,7 +111,7 @@ Use only the data given. Never invent file numbers, amounts or lenders.`;
 export function aiError(e: unknown) {
   if (e instanceof Anthropic.AuthenticationError) return 'The AI key in Vercel was rejected. An admin needs to check ANTHROPIC_API_KEY.';
   if (e instanceof Anthropic.RateLimitError) return 'The AI is busy. Try again in a minute.';
-  if (e instanceof Anthropic.APIError) return `The AI service returned an error (${e.status}).`;
+  if (e instanceof Anthropic.APIError) { console.error('[county-ai]', e.status, e.message); return `The AI service returned an error (${e.status}).`; }
   return (e as Error)?.message || 'Could not reach the AI service.';
 }
 
