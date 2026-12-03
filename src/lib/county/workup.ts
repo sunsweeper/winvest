@@ -18,7 +18,13 @@ export async function pullAndSave(admin: SupabaseClient, dealId: string, county:
   const result = await pullCountyRecords({ address, sellerName: String(d.seller_name || ''), county, by });
   console.log(`[county] ${dealId} ${result.county || '-'} ${Date.now() - t0}ms`, result.sources.map(s => `${s.name}:${s.ok ? 'ok' : 'fail'}`).join(' | '));
   const { data: prev } = await admin.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle();
-  const p = prev?.data as CountyResult | undefined;
+  const prevRec = prev?.data as CountyResult | undefined;
+  // Same property (same account, or same address when there is no account)? Then keep the PDFs, readings, payoff
+  // and request log. A different property starts clean so an old estimate never shows under a new address.
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const same = !!prevRec && (prevRec.account && result.account ? prevRec.account === result.account : norm(prevRec.address) === norm(result.address));
+  const p = same ? prevRec : undefined;
+  if (prevRec && !same) await admin.from('records').delete().eq('collection', 'county_extract').like('id', `${dealId}|%`);
   if (p?.attachments) result.attachments = p.attachments;
   if (p?.extracted) result.extracted = p.extracted;
   if (p?.payoff) result.payoff = p.payoff;

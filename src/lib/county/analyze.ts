@@ -267,6 +267,17 @@ export async function assessDeal(admin: SupabaseClient, dealId: string, who: str
   }
   const liens = a.liens.map(l => ({ ...l, date: docsByFile.get(l.file)?.date || '' }));
   const { low, high } = totals(loans, liens, taxes);
+  // Keep unreadable-amount loans the AI thinks may be open, so they still get a payoff request (after totals: $0 here).
+  for (const f of noAmount) {
+    const s = st.get(f);
+    if (!s || !(s.status === 'open' || s.status === 'unknown')) continue;
+    const doc = docsByFile.get(f);
+    loans.push({
+      file: f, date: doc?.date || '', lender: (ok(f)?.grantees_lenders_or_claimants || doc?.grantees || []).join('; '), original: 0,
+      rate: 0, rateSource: 'assumed', termMonths: 0, termSource: 'assumed 30 years', monthsPaid: 0, balance: 0, payment: 0,
+      status: s.status, reason: s.reason, amountUnknown: true,
+    });
+  }
   if (liens.some(l => /lis pendens|foreclos/i.test(l.description) && (l.status === 'open' || l.status === 'unknown'))) {
     notes.push('A lis pendens or foreclosure notice is on file: the real payoff will include missed payments, late fees and attorney fees on top of these numbers.');
   }

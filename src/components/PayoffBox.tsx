@@ -66,8 +66,8 @@ export default function PayoffBox({ res, deal, me, onChange, working, onRun, onO
           <tbody>{p.loans.filter(l => shown(l.status)).map((l: LoanEst) => [
             <tr key={l.file} className={counts(l.status) ? '' : 'muted'}>
               <td>{l.date} · {l.lender || 'lender not read'}<div className="small muted">{fileLink(l.file)}</div></td>
-              <td>{fmt(l.original)}</td>
-              <td>{fmt(l.balance)}<div className="small muted">{l.rate}% {l.rateSource === 'assumed' ? '(assumed, market avg)' : '(from document)'} · {Math.round(l.termMonths / 12)} yr {l.termSource === 'maturity date' ? '' : '(assumed)'} · {fmt(l.payment)}/mo</div></td>
+              <td>{l.amountUnknown ? 'Not readable' : fmt(l.original)}</td>
+              <td>{l.amountUnknown ? <span className="muted">Unknown: not in the total</span> : <>{fmt(l.balance)}<div className="small muted">{l.rate}% {l.rateSource === 'assumed' ? '(assumed, market avg)' : '(from document)'} · {Math.round(l.termMonths / 12)} yr {l.termSource === 'maturity date' ? '' : '(assumed)'} · {fmt(l.payment)}/mo</div></>}</td>
               <td><b>{STATUS[l.status || 'unknown']}</b><div className="small muted">{l.reason}</div>{counts(l.status) && reqBtn(l.file)}</td>
             </tr>,
             <Fragment key={l.file + '-d'}>{draftRow(l.file, 'loan', l.lender, l.original, 4)}</Fragment>,

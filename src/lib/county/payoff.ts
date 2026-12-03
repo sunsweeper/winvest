@@ -29,6 +29,8 @@ export type LoanEst = {
   termMonths: number; termSource: 'maturity date' | 'assumed 30 years';
   monthsPaid: number; balance: number; payment: number;
   status?: LoanStatus; reason?: string;
+  /** The recorded amount couldn't be read: listed for payoff requests, left out of the totals. */
+  amountUnknown?: boolean;
 };
 export type LienEst = { file: string; date: string; description: string; amount: number | null; status: LoanStatus; reason: string };
 

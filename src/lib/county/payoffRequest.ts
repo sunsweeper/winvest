@@ -35,9 +35,11 @@ export function buildPayoffRequest(opts: {
     + (c.email ? 3 : 0) + (c.fax ? 1 : 0) + (c.mailing_address ? 1 : 0);
   const best = [...contacts].sort((a, b) => score(b) - score(a))[0];
   const holder = best?.name || x?.grantees_lenders_or_claimants?.[0] || opts.holderFallback || doc?.grantees.join('; ') || 'Lienholder';
-  const email = best?.email || contacts.find(c => c.email)?.email || '';
-  const fax = best?.fax || contacts.find(c => c.fax)?.fax || '';
-  const phone = best?.phone || contacts.find(c => c.phone)?.phone || '';
+  // Only the selected holder's own details: never borrow another party's email (e.g. a recording agent),
+  // or the seller's account details and authorization would go to the wrong place.
+  const email = best?.email || '';
+  const fax = best?.fax || '';
+  const phone = best?.phone || '';
   const mail = best?.mailing_address || '';
   const accounts = x?.account_numbers || [];
   const borrowers = (x?.grantors_or_borrowers?.length ? x.grantors_or_borrowers : doc?.grantors || []).join(', ') || String(deal.seller_name || '');
