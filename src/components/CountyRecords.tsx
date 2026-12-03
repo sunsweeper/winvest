@@ -1,10 +1,11 @@
 'use client';
 // "County" tab on a deal: public records pulled from the county websites (Harris and Dallas for now).
 // A screening tool, not a title search: what the county sites show today, with links to check the source.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { CountyResult } from '@/lib/county/fetchers';
-import { attachFiles, runPipeline, runState, subscribeRun, type RunState } from '@/lib/county/pipeline';
+import { attachFiles, startRun } from '@/lib/county/pipeline';
+import { runActive, type RunStatus } from '@/lib/county/pick';
 import PayoffBox from './PayoffBox';
 import type { Me } from './TrackerApp';
 
@@ -22,28 +23,37 @@ export default function CountyRecords({ dealId, address, deal, me }: { dealId: s
   const [attaching, setAttaching] = useState<Set<string>>(new Set());
   const [docMsg, setDocMsg] = useState('');
 
-  useEffect(() => {
-    (async () => {
-      const { data } = await supabase.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle();
-      if (data?.data && !runState(dealId)?.result) setRes(data.data as CountyResult);
-      setLoaded(true);
-    })();
+  // The workup runs on the server; its progress is in records (collection "county_run").
+  const [run, setRun] = useState<RunStatus | null>(null);
+  const working = runActive(run);
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('records').select('collection, data').in('collection', ['county_records', 'county_run']).eq('id', dealId);
+    for (const r of (data || []) as { collection: string; data: unknown }[]) {
+      if (r.collection === 'county_records') setRes(r.data as CountyResult);
+      else setRun(r.data as RunStatus);
+    }
+    setLoaded(true);
   }, [supabase, dealId]);
-
-  // Progress of a full workup (pull → PDFs → AI read → payoff), which may have started when the deal was created.
-  const [run, setRun] = useState<RunState | undefined>(() => runState(dealId));
-  useEffect(() => subscribeRun(dealId, s => { setRun(s); if (s.result) setRes(s.result); }), [dealId]);
-  const working = !!run && run.stage !== 'done' && run.stage !== 'error';
+  useEffect(() => { void load(); }, [load]);
+  // While a workup runs, check on it every 3 seconds (and show results as they land).
+  useEffect(() => {
+    if (!working) return;
+    const t = setInterval(() => { void load(); }, 3000);
+    return () => clearInterval(t);
+  }, [working, load]);
   useEffect(() => { if (run?.stage === 'error') setErr(run.error || 'Something went wrong.'); }, [run]);
 
-  function pull() {
+  async function start(opts: { county?: 'harris' | 'dallas'; skipPull?: boolean; retry?: boolean }) {
     setErr(''); setDocMsg('');
-    void runPipeline(dealId, { county: county || undefined });
+    try {
+      await startRun(dealId, opts);
+      setRun({ stage: opts.skipPull ? 'read' : 'pull', msg: 'Starting…', at: new Date().toISOString(), startedAt: new Date().toISOString(), by: me.name });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
   }
-  function reanalyze() {
-    setErr(''); setDocMsg('');
-    void runPipeline(dealId, { skipPull: true, base: res, retry: true });
-  }
+  const pull = () => start({ county: county || undefined });
+  const reanalyze = () => start({ skipPull: true, retry: true });
 
   async function attach(files: string[]) {
     if (!files.length || !res) return;
@@ -86,7 +96,8 @@ export default function CountyRecords({ dealId, address, deal, me }: { dealId: s
           <button className="btn primary sm" onClick={pull} disabled={working}>{working ? 'Working…' : res ? 'Refresh' : 'Pull county records'}</button>
         </div>
       </div>
-      {working && <div className="cr-flag info cr-run">⏳ {run!.msg} You can close this panel; keep the tracker tab open.</div>}
+      {working && <div className="cr-flag info cr-run">⏳ {run!.msg} This runs on the server: you can close this panel or the tab.</div>}
+      {!working && run?.stage === 'done' && run.ms && <div className="panel-note">Last full workup took {Math.round(run.ms / 1000)} seconds ({new Date(run.at).toLocaleString()}).</div>}
       {stale && <div className="cr-flag amber">The deal address changed since this pull. Refresh to update.</div>}
       {err && <div className="err" style={{ margin: '8px 0' }}>{err}</div>}
       {!res && loaded && !working && (

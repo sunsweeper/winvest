@@ -1,154 +1,13 @@
 import { NextResponse } from 'next/server';
-import Anthropic from '@anthropic-ai/sdk';
-import { PDFDocument } from 'pdf-lib';
 import { createClient, createServiceClient, currentProfile } from '@/lib/supabase/server';
 import type { CountyResult } from '@/lib/county/fetchers';
-import { estimateLoan, parseMoney, totals, type DocExtract, type LienEst, type LoanEst, type LoanStatus, type PayoffEstimate } from '@/lib/county/payoff';
+import { assessDeal, extractDocs, unreadFiles } from '@/lib/county/analyze';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
 
-// Two steps, called by the County tab one after the other:
-//  step "extract": the AI reads up to 4 attached clerk PDFs that it hasn't read yet (amounts, dates, parties, what they release).
-//  step "assess":  the AI decides which loans and liens look open; the code estimates today's loan balances and totals it.
-const PER_CALL = 4;
-const PAGES = 4; // loan amount, date, parties and maturity are on the first pages; skips the riders and notary pages
-
-type Rec = CountyResult;
-type Doc = NonNullable<Rec['clerk']>['docs'][number];
-
-const nullable = (t: string) => ({ type: [t, 'null'] });
-const EXTRACT_SCHEMA = {
-  type: 'object', additionalProperties: false,
-  properties: {
-    readable: { type: 'boolean' },
-    doc_kind: { type: 'string', enum: ['deed_of_trust', 'release', 'deed', 'lien', 'judgment', 'lis_pendens', 'foreclosure_notice', 'assignment', 'modification', 'affidavit', 'memorandum', 'other'] },
-    summary: { type: 'string' },
-    instrument_date: nullable('string'),
-    grantors_or_borrowers: { type: 'array', items: { type: 'string' } },
-    grantees_lenders_or_claimants: { type: 'array', items: { type: 'string' } },
-    principal_amount: nullable('number'),
-    interest_rate_pct: nullable('number'),
-    maturity_date: nullable('string'),
-    loan_type: nullable('string'),
-    claim_amount: nullable('number'),
-    references: {
-      type: 'array',
-      items: {
-        type: 'object', additionalProperties: false,
-        properties: { file_number: nullable('string'), date: nullable('string'), amount: nullable('number'), description: { type: 'string' } },
-        required: ['file_number', 'date', 'amount', 'description'],
-      },
-    },
-    property_address: nullable('string'),
-    legal_description: nullable('string'),
-    contacts: {
-      type: 'array',
-      items: {
-        type: 'object', additionalProperties: false,
-        properties: { role: { type: 'string' }, name: { type: 'string' }, mailing_address: nullable('string'), phone: nullable('string'), email: nullable('string'), fax: nullable('string') },
-        required: ['role', 'name', 'mailing_address', 'phone', 'email', 'fax'],
-      },
-    },
-    account_numbers: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['contacts', 'account_numbers', 'readable', 'doc_kind', 'summary', 'instrument_date', 'grantors_or_borrowers', 'grantees_lenders_or_claimants', 'principal_amount', 'interest_rate_pct', 'maturity_date', 'loan_type', 'claim_amount', 'references', 'property_address', 'legal_description'],
-};
-const EXTRACT_SYSTEM = `You read scanned Texas county clerk documents (Harris County real property records) for a real estate investor.
-Return only what the pages actually show. Use null when a value is not on these pages; never estimate or guess.
-- instrument_date / maturity_date: YYYY-MM-DD.
-- principal_amount: the original loan amount on a deed of trust, modification or assignment. Numbers only.
-- interest_rate_pct: only if the pages state the rate (e.g. 4.25). Texas deeds of trust usually do not.
-- claim_amount: the amount owed on a lien, judgment, HOA lien, tax lien or mechanic's lien, if stated.
-- references: every earlier recorded instrument this document releases, assigns, modifies, forecloses on or refers to, with its clerk file number (e.g. RP-2019-123456 or 20190123456), date and amount when shown.
-- summary: one plain-English sentence on what this document does.
-- contacts: every party with contact details on the pages: lender, servicer, lienholder, claimant, their attorney or trustee, and the "return to" / "after recording return to" party. role = how the document names them. Copy mailing address, phone, email and fax exactly as printed; null if not shown.
-- account_numbers: loan numbers, account numbers, MIN (MERS) numbers, case/cause numbers and HOA account numbers printed on the pages, each prefixed with what it is (e.g. "Loan #12345", "MIN 1000…", "Cause No. 2024-12345").
-- readable: false if the scan is unreadable or blank.
-You may see only the first ${PAGES} pages of a longer document.`;
-
-const ASSESS_SCHEMA = {
-  type: 'object', additionalProperties: false,
-  properties: {
-    loans: {
-      type: 'array',
-      items: {
-        type: 'object', additionalProperties: false,
-        properties: { file: { type: 'string' }, status: { type: 'string', enum: ['open', 'no_extra_debt', 'released', 'likely_paid_off', 'not_this_property', 'unknown'] }, reason: { type: 'string' } },
-        required: ['file', 'status', 'reason'],
-      },
-    },
-    liens: {
-      type: 'array',
-      items: {
-        type: 'object', additionalProperties: false,
-        properties: { file: { type: 'string' }, description: { type: 'string' }, amount: nullable('number'), status: { type: 'string', enum: ['open', 'no_extra_debt', 'released', 'likely_paid_off', 'not_this_property', 'unknown'] }, reason: { type: 'string' } },
-        required: ['file', 'description', 'amount', 'status', 'reason'],
-      },
-    },
-    confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
-    summary: { type: 'string' },
-    questions: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['loans', 'liens', 'confidence', 'summary', 'questions'],
-};
-const ASSESS_SYSTEM = `You help a Texas real estate wholesaler estimate what it will take to pay off everything against a house before closing.
-You get: the deal as the team entered it, the county tax data, the county clerk index for the property (matched by legal description, "lot") and for the owner's name ("name match": may be a different person with the same name), and what was read from the documents the team downloaded.
-
-Decide, for each deed of trust in "loans", whether it is still open:
-- released: a release (or a later foreclosure/deed in lieu) on file points to it by file number, or clearly by date, amount and lender.
-- likely_paid_off: no release on file, but a later sale of the house by these borrowers or a refinance with a new lender most likely paid it off (releases are sometimes never recorded). Say which document.
-- not_this_property: it is on a different lot/address than this house.
-- no_extra_debt: still unreleased of record, but it secures the same debt as another loan listed (e.g. a deed of trust to secure assumption, a wraparound, or a second copy). It needs a release at closing but adds no money. Say which loan it duplicates.
-- open: nothing shows it was paid off.
-- unknown: not enough information.
-For "liens", list each lien, judgment, HOA lien, tax lien, mechanic's lien, lis pendens or foreclosure notice that could affect this house, with the amount if known (null if not), and the same statuses. Do not list the team's own memorandum of contract, affidavits or other documents that are not debts or suits. Judgments and federal tax liens attach to any Texas property of the debtor, so a name match counts unless the names clearly differ (but say it needs a title company to confirm identity). A lis pendens or foreclosure notice is not a dollar amount by itself: give amount null and explain what it means for the payoff (arrears, late fees, attorney fees on top of the loan balance).
-
-Then write "summary": 3 to 6 plain sentences for the acquisitions team. State which loans and liens drive the payoff, how it compares to the mortgage balance the team entered (if any), and anything alarming. Be blunt and specific. The loan balances are estimates from the original amount and an assumed rate; say so once, briefly.
-"questions": up to 5 short things to ask the seller or the title company that would settle the biggest unknowns.
-"confidence": high only when every loan's status is backed by a document; low when key documents could not be read or the picture rests on name matches.
-Use only the data given. Never invent file numbers, amounts or lenders.`;
-
-function aiError(e: unknown) {
-  if (e instanceof Anthropic.AuthenticationError) return 'The AI key in Vercel was rejected. An admin needs to check ANTHROPIC_API_KEY.';
-  if (e instanceof Anthropic.RateLimitError) return 'The AI is busy. Try again in a minute.';
-  if (e instanceof Anthropic.APIError) return `The AI service returned an error (${e.status}).`;
-  return (e as Error)?.message || 'Could not reach the AI service.';
-}
-
-async function firstPages(bytes: Uint8Array): Promise<Uint8Array> {
-  try {
-    const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
-    if (src.getPageCount() <= PAGES + 1) return bytes;
-    const out = await PDFDocument.create();
-    const pages = await out.copyPages(src, Array.from({ length: PAGES }, (_, i) => i));
-    pages.forEach(p => out.addPage(p));
-    return await out.save();
-  } catch {
-    return bytes; // send it whole if it can't be split
-  }
-}
-
-async function extractOne(client: Anthropic, pdf: Uint8Array, doc: Doc | undefined): Promise<DocExtract> {
-  const meta = doc ? `Clerk index: file ${doc.file}, recorded ${doc.date}, type ${doc.typeLabel} (${doc.type}), grantor ${doc.grantors.join('; ') || '-'}, grantee ${doc.grantees.join('; ') || '-'}, legal ${doc.legal || '-'}.` : '';
-  const r = await client.beta.messages.create({
-    model: 'claude-sonnet-5-5',
-    max_tokens: 3000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: EXTRACT_SCHEMA } },
-    system: EXTRACT_SYSTEM,
-    messages: [{
-      role: 'user', content: [
-        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: Buffer.from(pdf).toString('base64') } },
-        { type: 'text', text: `${meta}\nRead this document.` },
-      ],
-    }],
-  }, { timeout: 90000 });
-  const t = r.content.find(b => b.type === 'text');
-  if (r.stop_reason === 'refusal' || !t || t.type !== 'text') throw new Error('The AI could not read this document.');
-  return JSON.parse(t.text) as DocExtract;
-}
+// Manual steps (the background workup in /run does both): "extract" reads up to 10 unread PDFs; "assess" estimates the payoff.
+const PER_CALL = 10;
 
 export async function POST(req: Request) {
   const me = await currentProfile();
@@ -156,125 +15,23 @@ export async function POST(req: Request) {
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: 'The AI is not set up (ANTHROPIC_API_KEY missing in Vercel).' }, { status: 503 });
   const body = await req.json().catch(() => ({}));
   const dealId = typeof body?.dealId === 'string' ? body.dealId : '';
-  const step = body?.step === 'assess' ? 'assess' : 'extract';
   if (!dealId) return NextResponse.json({ error: 'Missing deal.' }, { status: 400 });
 
-  // Row-level security: the caller must be able to see this deal and its county pull.
   const supabase = await createClient();
-  const [{ data: rec }, { data: deal }] = await Promise.all([
-    supabase.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle(),
-    supabase.from('deals').select('data').eq('id', dealId).maybeSingle(),
-  ]);
-  const pulled = rec?.data as Rec | undefined;
-  if (!pulled || !deal) return NextResponse.json({ error: 'Pull county records for this deal first.' }, { status: 400 });
+  const { data: rec } = await supabase.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle();
+  const pulled = rec?.data as CountyResult | undefined;
+  if (!pulled) return NextResponse.json({ error: 'Pull county records for this deal first.' }, { status: 400 });
   const admin = createServiceClient();
-  const client = new Anthropic();
-  const docsByFile = new Map((pulled.clerk?.docs || []).map(d => [d.file, d]));
-  const who = me.full_name || me.email;
 
-  if (step === 'extract') {
-    const done = pulled.extracted || {};
-    const retry = !!body?.retry;
-    const todo = Object.keys(pulled.attachments || {}).filter(f => !done[f] || (retry && 'error' in done[f]));
+  if (body?.step !== 'assess') {
+    const todo = await unreadFiles(admin, dealId, pulled, !!body?.retry);
     const batch = todo.slice(0, PER_CALL);
-    const t0 = Date.now();
-    const got: Record<string, DocExtract | { error: string }> = {};
-    await Promise.all(batch.map(async file => {
-      try {
-        const { data: blob, error } = await admin.storage.from('county-docs').download(pulled.attachments![file].path);
-        if (error || !blob) throw new Error('Could not open the saved PDF.');
-        const pdf = await firstPages(new Uint8Array(await blob.arrayBuffer()));
-        got[file] = await extractOne(client, pdf, docsByFile.get(file));
-      } catch (e) {
-        got[file] = { error: aiError(e) };
-      }
-    }));
-    const { data: latest } = await admin.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle();
-    const cur = (latest?.data || pulled) as Rec;
-    const extracted = { ...(cur.extracted || {}), ...got };
-    await admin.from('records').upsert({ collection: 'county_records', id: dealId, data: { ...cur, extracted }, updated_at: new Date().toISOString() });
-    console.log(`[county-analyze] extract ${dealId} ${batch.length} in ${Date.now() - t0}ms, errors=${Object.values(got).filter(x => 'error' in x).length}`);
-    return NextResponse.json({ read: batch.length, remaining: Math.max(0, todo.length - batch.length), extracted });
+    const got = await extractDocs(admin, dealId, pulled, batch);
+    return NextResponse.json({ read: batch.length, remaining: Math.max(0, todo.length - batch.length), extracted: got });
   }
-
-  // ---- assess ----
-  const t0 = Date.now();
-  const x = pulled.extracted || {};
-  const ok = (f: string) => { const e = x[f]; return e && !('error' in e) ? e as DocExtract : undefined; };
-  const d = deal.data as Record<string, unknown>;
-  const docs = pulled.clerk?.docs || [];
-  const isLoan = (doc: Doc) => doc.kind === 'mortgage' || ['deed_of_trust', 'modification'].includes(ok(doc.file)?.doc_kind || '');
-  const loanDocs = docs.filter(isLoan);
-  const loans: LoanEst[] = [];
-  const noAmount: string[] = [];
-  for (const doc of loanDocs) {
-    const est = estimateLoan(doc.file, doc.date, (ok(doc.file)?.grantees_lenders_or_claimants || doc.grantees).join('; '), ok(doc.file));
-    if (est) loans.push(est); else noAmount.push(doc.file);
-  }
-  const taxes = pulled.taxes ? { prior: pulled.taxes.priorDue || 0, current: pulled.taxes.currentDue || 0, year: pulled.taxes.year } : null;
-
-  const input = {
-    today: new Date().toISOString().slice(0, 10),
-    deal: {
-      address: d.address, seller: d.seller_name, second_owner: d.owner_name2, occupancy: d.occupancy,
-      mortgage_balance_entered_by_team: d.mortgage_balance || null, contract_price: d.contract_price || null, asking_price: d.asking_price || null,
-      arv: d.arv || null, notes: String(d.notes || '').slice(0, 2000), title_issue_note: d.title_issue_note || null,
-    },
-    county: {
-      county: pulled.countyName, owner_of_record: pulled.owner, legal: pulled.legal, market_value: pulled.values.market, exemptions: pulled.exemptions,
-      taxes, mortgage_company_requested_tax_statement: pulled.taxes?.mortgageRequested || false,
-      flags: pulled.flags.map(f => f.text),
-    },
-    clerk_index: docs.map(doc => ({
-      file: doc.file, recorded: doc.date, type: doc.typeLabel, from: doc.grantors.join('; '), to: doc.grantees.join('; '), legal: doc.legal,
-      match: doc.via.includes('Legal:') ? 'lot' : 'name', has_pdf: !!pulled.attachments?.[doc.file],
-      read: ok(doc.file) ? { ...ok(doc.file) } : x[doc.file] && 'error' in x[doc.file] ? 'could not read' : undefined,
-    })),
-    loans_with_estimated_balance_today: loans.map(l => ({ file: l.file, recorded: l.date, lender: l.lender, original: l.original, rate_pct: l.rate, rate_source: l.rateSource, term_months: l.termMonths, est_balance_today: l.balance })),
-    loans_with_no_amount_available: noAmount,
-  };
-
-  let a: { loans: { file: string; status: LoanStatus; reason: string }[]; liens: LienEst[]; confidence: 'low' | 'medium' | 'high'; summary: string; questions: string[] };
   try {
-    const r = await client.beta.messages.create({
-      model: 'claude-opus-5-5',
-      max_tokens: 8000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: ASSESS_SCHEMA } },
-      system: ASSESS_SYSTEM,
-      messages: [{ role: 'user', content: JSON.stringify(input) }],
-    }, { timeout: 100000 });
-    const t = r.content.find(b => b.type === 'text');
-    if (!t || t.type !== 'text') throw new Error('The AI returned no answer.');
-    a = JSON.parse(t.text);
+    return NextResponse.json({ payoff: await assessDeal(admin, dealId, me.full_name || me.email) });
   } catch (e) {
-    return NextResponse.json({ error: aiError(e) }, { status: 502 });
+    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }
-
-  const st = new Map(a.loans.map(l => [l.file, l]));
-  for (const l of loans) { const s = st.get(l.file); l.status = s?.status || 'unknown'; l.reason = s?.reason || ''; }
-  // Loans whose amount we could not read still matter if the AI thinks they are open.
-  const notes: string[] = [];
-  for (const f of noAmount) {
-    const s = st.get(f);
-    if (s && (s.status === 'open' || s.status === 'unknown')) notes.push(`${f} (${docsByFile.get(f)?.typeLabel || 'loan'}, ${docsByFile.get(f)?.date || ''}) looks ${s.status === 'open' ? 'open' : 'unsettled'} but its amount isn't readable, so it is NOT in the totals. ${s.reason}`);
-  }
-  const liens = a.liens.map(l => ({ ...l, date: docsByFile.get(l.file)?.date || '' }));
-  const { low, high } = totals(loans, liens, taxes);
-  if (liens.some(l => /lis pendens|foreclos/i.test(l.description) && (l.status === 'open' || l.status === 'unknown'))) {
-    notes.push('A lis pendens or foreclosure notice is on file: the real payoff will include missed payments, late fees and attorney fees on top of these numbers.');
-  }
-  const payoff: PayoffEstimate = {
-    at: new Date().toISOString(), by: who,
-    loans, liens, taxes, low, high,
-    dealInput: parseMoney(d.mortgage_balance),
-    confidence: a.confidence, summary: a.summary, questions: a.questions.slice(0, 5), notes,
-    docsRead: Object.values(x).filter(v => !('error' in v)).length, docsTotal: Object.keys(pulled.attachments || {}).length,
-  };
-  const { data: latest } = await admin.from('records').select('data').eq('collection', 'county_records').eq('id', dealId).maybeSingle();
-  const cur = (latest?.data || pulled) as Rec;
-  await admin.from('records').upsert({ collection: 'county_records', id: dealId, data: { ...cur, payoff }, updated_at: new Date().toISOString() });
-  console.log(`[county-analyze] assess ${dealId} loans=${loans.length} liens=${liens.length} low=${low} high=${high} ${Date.now() - t0}ms`);
-  return NextResponse.json({ payoff });
 }
