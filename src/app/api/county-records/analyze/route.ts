@@ -51,16 +51,19 @@ const EXTRACT_SCHEMA = {
       },
     },
     account_numbers: { type: 'array', items: { type: 'string' } },
+    recording_number: nullable('string'),
+    recorded_date: nullable('string'),
   },
-  required: ['contacts', 'account_numbers', 'readable', 'doc_kind', 'summary', 'instrument_date', 'grantors_or_borrowers', 'grantees_lenders_or_claimants', 'principal_amount', 'interest_rate_pct', 'maturity_date', 'loan_type', 'claim_amount', 'references', 'property_address', 'legal_description'],
+  required: ['recording_number', 'recorded_date', 'contacts', 'account_numbers', 'readable', 'doc_kind', 'summary', 'instrument_date', 'grantors_or_borrowers', 'grantees_lenders_or_claimants', 'principal_amount', 'interest_rate_pct', 'maturity_date', 'loan_type', 'claim_amount', 'references', 'property_address', 'legal_description'],
 };
-const EXTRACT_SYSTEM = `You read scanned Texas county clerk documents (Harris County real property records) for a real estate investor.
+const EXTRACT_SYSTEM = `You read scanned Texas county clerk documents (real property records) for a real estate investor.
 Return only what the pages actually show. Use null when a value is not on these pages; never estimate or guess.
 - instrument_date / maturity_date: YYYY-MM-DD.
 - principal_amount: the original loan amount on a deed of trust, modification or assignment. Numbers only.
 - interest_rate_pct: only if the pages state the rate (e.g. 4.25). Texas deeds of trust usually do not.
 - claim_amount: the amount owed on a lien, judgment, HOA lien, tax lien or mechanic's lien, if stated.
 - references: every earlier recorded instrument this document releases, assigns, modifies, forecloses on or refers to, with its clerk file number (e.g. RP-2019-123456 or 20190123456), date and amount when shown.
+- recording_number / recorded_date: the clerk's file or instrument number and recording date stamped on the document, if shown.
 - summary: one plain-English sentence on what this document does.
 - contacts: every party with contact details on the pages: lender, servicer, lienholder, claimant, their attorney or trustee, and the "return to" / "after recording return to" party. role = how the document names them. Copy mailing address, phone, email and fax exactly as printed; null if not shown.
 - account_numbers: loan numbers, account numbers, MIN (MERS) numbers, case/cause numbers and HOA account numbers printed on the pages, each prefixed with what it is (e.g. "Loan #12345", "MIN 1000…", "Cause No. 2024-12345").
@@ -93,7 +96,7 @@ const ASSESS_SCHEMA = {
   required: ['loans', 'liens', 'confidence', 'summary', 'questions'],
 };
 const ASSESS_SYSTEM = `You help a Texas real estate wholesaler estimate what it will take to pay off everything against a house before closing.
-You get: the deal as the team entered it, the county tax data, the county clerk index for the property (matched by legal description, "lot") and for the owner's name ("name match": may be a different person with the same name), and what was read from the documents the team downloaded.
+You get: the deal as the team entered it, the county tax data, the county clerk index for the property (matched by legal description, "lot") and for the owner's name ("name match": may be a different person with the same name), and what was read from the documents the team downloaded. In counties without an automatic pull, the team searched the county site and uploaded the documents themselves ("uploaded by staff"): treat those as found for this property, but check the legal description and names they show, and say so if one looks like a different property or person. County tax data may be missing there.
 
 Decide, for each deed of trust in "loans", whether it is still open:
 - released: a release (or a later foreclosure/deed in lieu) on file points to it by file number, or clearly by date, amount and lender.
@@ -129,8 +132,9 @@ async function firstPages(bytes: Uint8Array): Promise<Uint8Array> {
   }
 }
 
-async function extractOne(client: Anthropic, pdf: Uint8Array, doc: Doc | undefined): Promise<DocExtract> {
-  const meta = doc ? `Clerk index: file ${doc.file}, recorded ${doc.date}, type ${doc.typeLabel} (${doc.type}), grantor ${doc.grantors.join('; ') || '-'}, grantee ${doc.grantees.join('; ') || '-'}, legal ${doc.legal || '-'}.` : '';
+async function extractOne(client: Anthropic, pdf: Uint8Array, doc: Doc | undefined, uploadedAs?: string): Promise<DocExtract> {
+  const meta = doc ? `Clerk index: file ${doc.file}, recorded ${doc.date}, type ${doc.typeLabel} (${doc.type}), grantor ${doc.grantors.join('; ') || '-'}, grantee ${doc.grantees.join('; ') || '-'}, legal ${doc.legal || '-'}.`
+    : uploadedAs ? `Uploaded by staff from the county clerk site. File name: ${uploadedAs}.` : '';
   const r = await client.beta.messages.create({
     model: 'claude-sonnet-5-5',
     max_tokens: 3000,
@@ -148,6 +152,32 @@ async function extractOne(client: Anthropic, pdf: Uint8Array, doc: Doc | undefin
   const t = r.content.find(b => b.type === 'text');
   if (r.stop_reason === 'refusal' || !t || t.type !== 'text') throw new Error('The AI could not read this document.');
   return JSON.parse(t.text) as DocExtract;
+}
+
+const KIND: Record<string, Doc['kind']> = {
+  deed_of_trust: 'mortgage', modification: 'mortgage', release: 'release', deed: 'deed', lien: 'lien', judgment: 'lien',
+  lis_pendens: 'lis_pendens', foreclosure_notice: 'foreclosure',
+};
+const LABEL: Record<string, string> = {
+  deed_of_trust: 'Deed of trust (mortgage)', modification: 'Loan modification', release: 'Release', deed: 'Deed', lien: 'Lien', judgment: 'Judgment',
+  lis_pendens: 'Lis pendens', foreclosure_notice: 'Foreclosure notice', assignment: 'Assignment', affidavit: 'Affidavit', memorandum: 'Memorandum', other: 'Other',
+};
+/** "2019-03-04" → "03/04/2019" (the clerk index format). */
+const mdy = (iso?: string | null) => { const m = (iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[2]}/${m[3]}/${m[1]}` : ''; };
+
+/** Documents staff uploaded (no clerk index entry), described from what the AI read off them. */
+function uploadedDocs(r: Rec): Doc[] {
+  const known = new Set((r.clerk?.docs || []).map(d => d.file));
+  return Object.keys(r.attachments || {}).filter(f => !known.has(f)).map(file => {
+    const x = r.extracted?.[file];
+    const e = x && !('error' in x) ? x as DocExtract : undefined;
+    const k = e?.doc_kind || 'other';
+    return {
+      file, date: mdy(e?.recorded_date) || mdy(e?.instrument_date), type: 'UPLOAD', typeLabel: LABEL[k] || 'Document', kind: KIND[k] || 'other',
+      grantors: e?.grantors_or_borrowers || [], grantees: e?.grantees_lenders_or_claimants || [], legal: e?.legal_description || '',
+      pages: '', film: '', via: ['Upload'],
+    };
+  });
 }
 
 export async function POST(req: Request) {
@@ -184,7 +214,7 @@ export async function POST(req: Request) {
         const { data: blob, error } = await admin.storage.from('county-docs').download(pulled.attachments![file].path);
         if (error || !blob) throw new Error('Could not open the saved PDF.');
         const pdf = await firstPages(new Uint8Array(await blob.arrayBuffer()));
-        got[file] = await extractOne(client, pdf, docsByFile.get(file));
+        got[file] = await extractOne(client, pdf, docsByFile.get(file), pulled.attachments![file].name);
       } catch (e) {
         got[file] = { error: aiError(e) };
       }
@@ -202,7 +232,7 @@ export async function POST(req: Request) {
   const x = pulled.extracted || {};
   const ok = (f: string) => { const e = x[f]; return e && !('error' in e) ? e as DocExtract : undefined; };
   const d = deal.data as Record<string, unknown>;
-  const docs = pulled.clerk?.docs || [];
+  const docs: Doc[] = [...(pulled.clerk?.docs || []), ...uploadedDocs(pulled)];
   const isLoan = (doc: Doc) => doc.kind === 'mortgage' || ['deed_of_trust', 'modification'].includes(ok(doc.file)?.doc_kind || '');
   const loanDocs = docs.filter(isLoan);
   const loans: LoanEst[] = [];
@@ -227,7 +257,7 @@ export async function POST(req: Request) {
     },
     clerk_index: docs.map(doc => ({
       file: doc.file, recorded: doc.date, type: doc.typeLabel, from: doc.grantors.join('; '), to: doc.grantees.join('; '), legal: doc.legal,
-      match: doc.via.includes('Legal:') ? 'lot' : 'name', has_pdf: !!pulled.attachments?.[doc.file],
+      match: doc.via.includes('Upload') ? 'uploaded by staff for this property' : doc.via.includes('Legal:') ? 'lot' : 'name', has_pdf: !!pulled.attachments?.[doc.file],
       read: ok(doc.file) ? { ...ok(doc.file) } : x[doc.file] && 'error' in x[doc.file] ? 'could not read' : undefined,
     })),
     loans_with_estimated_balance_today: loans.map(l => ({ file: l.file, recorded: l.date, lender: l.lender, original: l.original, rate_pct: l.rate, rate_source: l.rateSource, term_months: l.termMonths, est_balance_today: l.balance })),

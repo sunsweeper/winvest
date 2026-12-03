@@ -39,6 +39,25 @@ export function pickAuto(r: CountyResult) {
   return [...new Set([...lot, ...byName, ...lotOther].map(d => d.file))].slice(0, 24);
 }
 
+/** Upload PDFs staff downloaded from a county site, one at a time. Returns the updated result. */
+export async function uploadFiles(dealId: string, files: File[], base: CountyResult, upload: (path: string, token: string, f: File) => Promise<void>, onFile?: (r: CountyResult, done: number) => void) {
+  let cur = base;
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    const s = await post('/api/county-records/upload', { action: 'sign', dealId, name: f.name, size: f.size });
+    await upload(s.path, s.token, f);
+    const j = await post('/api/county-records/upload', { action: 'done', dealId, path: s.path, name: f.name });
+    cur = { ...cur, attachments: j.attachments, extracted: j.extracted };
+    onFile?.(cur, i + 1);
+  }
+  return cur;
+}
+
+export async function removeUpload(dealId: string, file: string, base: CountyResult) {
+  const j = await post('/api/county-records/upload', { action: 'remove', dealId, file });
+  return { ...base, attachments: j.attachments, extracted: j.extracted } as CountyResult;
+}
+
 /** Attach a set of clerk PDFs in batches of 4. Returns the updated result. */
 export async function attachFiles(dealId: string, files: string[], base: CountyResult, onBatch?: (r: CountyResult, done: number) => void) {
   let cur = base;
@@ -58,7 +77,8 @@ export async function runPipeline(dealId: string, opts: { county?: 'harris' | 'd
       emit(dealId, { stage: 'pull', msg: 'Pulling county records (up to a minute)…', result: res });
       const j = await post('/api/county-records', { dealId, county: opts.county });
       res = j.result as CountyResult;
-      if (!res.county) { emit(dealId, { stage: 'done', msg: '', result: res }); return; }
+      // Counties without an automatic pull stop here until staff upload documents.
+      if (!res.county && !Object.keys(res.attachments || {}).length) { emit(dealId, { stage: 'done', msg: '', result: res }); return; }
     }
     if (res.county === 'harris' && res.clerk?.docs?.length) {
       const files = pickAuto(res);
