@@ -12,7 +12,7 @@ const todayYmd = () => { const t = new Date(); return `${t.getFullYear()}-${Stri
 const usd = (x: number) => '$' + Math.round(x).toLocaleString('en-US');
 const ACCEPT = 'application/pdf,image/jpeg,image/png,image/heic,image/heif,image/webp,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp';
 
-export default function HeirsTab({ d, setD, me, supabase, say, showMissing }: {
+export default function HeirsTab({ d, setD, me, supabase, say, showMissing, onUploading, onRemoveFile }: {
   d: Deal;
   setD: (f: (x: Deal) => Deal) => void;
   me: Me;
@@ -20,6 +20,10 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing }: {
   say: (m: string) => void;
   /** after a blocked save: outline what's missing */
   showMissing: boolean;
+  /** tells the panel an upload is running, so it can hold Save until it finishes */
+  onUploading: (busy: boolean) => void;
+  /** queue a stored file for deletion once the deal saves (so Cancel keeps it) */
+  onRemoveFile: (path: string) => void;
 }) {
   const heirs = heirsOf(d);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -62,10 +66,10 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing }: {
 
   async function upload(h: Heir, doc: HeirDoc, file: File) {
     if (file.size > 25 * 1024 * 1024) { say('That file is over 25 MB'); return; }
-    setBusyDoc(doc.id);
+    setBusyDoc(doc.id); onUploading(true);
     const path = signedCopyPath(d.id, h.id, doc.id, file.name);
     const { error } = await supabase.storage.from(HEIR_BUCKET).upload(path, file, { upsert: false, contentType: file.type || undefined });
-    setBusyDoc(null);
+    setBusyDoc(null); onUploading(false);
     if (error) {
       say(/bucket not found/i.test(error.message) ? 'Signed-copy storage isn’t switched on yet (an admin needs to run the setup SQL)' : `Upload failed: ${error.message}`);
       return;
@@ -83,14 +87,11 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing }: {
     if (w) w.location.href = data.signedUrl; else window.location.href = data.signedUrl;
   }
 
-  async function removeFile(h: Heir, doc: HeirDoc) {
+  function removeFile(h: Heir, doc: HeirDoc) {
     if (!doc.file_path) return;
-    setBusyDoc(doc.id);
-    const { error } = await supabase.storage.from(HEIR_BUCKET).remove([doc.file_path]);
-    setBusyDoc(null);
-    if (error) { say(`Couldn’t remove the file: ${error.message}`); return; }
+    onRemoveFile(doc.file_path);   // the file itself is deleted only after the deal saves
     setDoc(h.id, doc.id, { file_path: undefined, file_name: undefined });
-    say('File removed. Save the deal to keep the change.');
+    say('Copy removed. Save the deal to delete the file (Cancel keeps it).');
   }
 
   const inp = (h: Heir, k: keyof Heir, label: string, o: { req?: boolean; type?: string; full?: boolean; list?: string; ph?: string; w?: string } = {}) => {

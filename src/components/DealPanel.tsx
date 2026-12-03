@@ -8,7 +8,7 @@ import {
 import type { DealRow, Me } from './TrackerApp';
 import AiFillModal from './AiFillModal';
 import HeirsTab from './HeirsTab';
-import { heirProblems, signatureProgress, heirsOf, percentOk } from '@/lib/heirs';
+import { heirProblems, signatureProgress, heirsOf, percentOk, HEIR_BUCKET } from '@/lib/heirs';
 
 type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
 
@@ -98,6 +98,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
   const [confirmDel, setConfirmDel] = useState(false);
   const [ptab, setPtab] = useState<'details' | 'checklist' | 'heirs' | 'notes' | 'history'>('details');
   const [heirMiss, setHeirMiss] = useState(false);
+  const [uploading, setUploading] = useState(0);
+  const [filesToDelete, setFilesToDelete] = useState<string[]>([]);
   const [showDone, setShowDone] = useState<Record<string, boolean>>({});
   const [aiOpen, setAiOpen] = useState(false);
   const [lists, setLists] = useState<{ acq: string[]; title: string[]; sources: string[] }>({ acq: [], title: [], sources: DEFAULT_SOURCES });
@@ -135,6 +137,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
 
   async function save() {
     if (!String(d.address || '').trim()) { setErr('Enter the property address.'); setPtab('details'); return; }
+    if (uploading) { setErr('Wait for the signed copy to finish uploading, then save.'); return; }
     const hp = heirProblems(d);
     if (hp.length) { setErr(`Heirs: ${hp.join('; ')}.`); setHeirMiss(true); setPtab('heirs'); return; }
     setBusy(true); setErr('');
@@ -143,6 +146,11 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
     const e = await onSave(out, { isNew, expectUpdatedAt: row?.updated_at });
     setBusy(false);
     if (e) { setErr(e); return; }
+    if (filesToDelete.length) {
+      // Only now that the deal no longer points at them; a failure here leaves an unused file, never a broken link.
+      const { error } = await supabase.storage.from(HEIR_BUCKET).remove(filesToDelete);
+      if (error) console.warn('[heirs] stored copy not deleted', error.message);
+    }
     say(isNew ? 'Deal added' : 'Deal saved');
     onClose();
   }
@@ -215,7 +223,8 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             {stageUp === 'DEAD' && <div className="sec"><h3>Cancellation</h3><div className="grid">{DEAD_FIELDS.map(field)}</div></div>}
           </>}
 
-          {ptab === 'heirs' && <HeirsTab d={d} setD={setD} me={me} supabase={supabase} say={say} showMissing={heirMiss} />}
+          {ptab === 'heirs' && <HeirsTab d={d} setD={setD} me={me} supabase={supabase} say={say} showMissing={heirMiss}
+            onUploading={b => setUploading(n => Math.max(0, n + (b ? 1 : -1)))} onRemoveFile={p => setFilesToDelete(x => [...x, p])} />}
 
           {ptab === 'notes' && (
             <div className="sec">
@@ -277,7 +286,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
             : <button className="btn danger" onClick={() => setConfirmDel(true)} style={{ marginRight: 'auto' }}>Delete</button>)}
           <button className="btn" onClick={() => setAiOpen(true)} title="Fill fields from pasted text">AI Fill</button>
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save Deal'}</button>
+          <button className="btn primary" onClick={save} disabled={busy || uploading > 0}>{busy ? 'Saving…' : uploading ? 'Uploading…' : 'Save Deal'}</button>
         </div>
         {aiOpen && <AiFillModal current={d} onApply={vals => { setD(x => ({ ...x, ...vals })); say('Fields filled ✓ — review and save'); }} onClose={() => setAiOpen(false)} />}
         <datalist id="sources">{lists.sources.map(s => <option key={s} value={s} />)}</datalist>
