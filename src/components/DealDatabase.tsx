@@ -5,6 +5,15 @@ import {
   checklistSummary, stageLabel, nextTask, activityAge, agoText, usDate, phaseOf, type Deal,
 } from '@/lib/dealModel';
 import type { DealRow } from './TrackerApp';
+import { signatureProgress } from '@/lib/heirs';
+
+/** "Heirs 3/7 signed" under the address, only on deals that have heirs. */
+function HeirChip({ d }: { d: Deal }) {
+  const s = signatureProgress(d);
+  if (!s.heirs) return null;
+  const all = s.total > 0 && s.signed === s.total;
+  return <span className={`sigprog heirchip ${all ? 'all' : ''}`} title={`${s.heirs} heir${s.heirs === 1 ? '' : 's'} · ${s.signed} of ${s.total} documents signed`}>Heirs {s.total ? `${s.signed}/${s.total} signed` : s.heirs}</span>;
+}
 
 type SortKey = 'urgent' | 'address' | 'stage' | 'type' | 'price' | 'closing' | 'dtc' | 'moc' | 'source';
 const SORT_NAMES: Record<SortKey, string> = { urgent: 'needs attention first', address: 'address', stage: 'stage', type: 'type', price: 'price', closing: 'closing date', dtc: 'days to close', moc: 'time under contract', source: 'lead source' };
@@ -333,7 +342,7 @@ function Row({ r, today, onOpen, onMemo, drag }: {
     >
       <td className="grip" onClick={e => e.stopPropagation()} title={drag ? 'Drag to reorder' : 'Choose "Sort: my order" to drag rows'}>⠿</td>
       <td>
-        <div className="addr">{d.address || '—'}</div>
+        <div className="addr">{d.address || '—'}<HeirChip d={d} /></div>
         <div className="sub2">
           {d.seller_name || d.owner_name || '—'}
           {d.phone && <> · <a href={`tel:${d.phone}`} onClick={e => e.stopPropagation()} className="nowrap">{d.phone}</a></>}
@@ -386,7 +395,7 @@ function Card({ r, today, onOpen }: { r: DealRow; today: Date; onOpen: (id: stri
   const st = STAGES[String(d.stage)];
   return (
     <div className="card" style={{ ['--c' as string]: st?.color || '#999' }} onClick={() => onOpen(r.id)}>
-      <b>{d.address || '—'}</b>
+      <b>{d.address || '—'}<HeirChip d={d} /></b>
       <div className="row"><StageBadge stage={d.stage} /><TypeBadge t={d.deal_type} /><span className="price">{money(d.contract_price)}</span>{dtcPill(d, today)}</div>
       <div className="small">{d.seller_name || '—'} {d.phone && <a href={`tel:${d.phone}`} onClick={e => e.stopPropagation()}>{d.phone}</a>}</div>
       <div className="small next"><NextTaskCell d={d} today={today} /></div>
