@@ -45,7 +45,12 @@ export function buildPayoffRequest(opts: {
   const legal = res.legal.join(' ');
   const closing = String(deal.closing_date || '');
   const good = closing && !isNaN(Date.parse(closing)) ? new Date(Date.parse(closing) + 10 * 864e5) : new Date(Date.now() + 30 * 864e5);
-  const rec = [doc?.date && `recorded ${doc.date}`, `Harris County Clerk file no. ${file}`, opts.original || x?.principal_amount ? `original amount ${money(opts.original || x?.principal_amount)}` : ''].filter(Boolean).join(', ');
+  // Uploaded documents (any county) are keyed "UP-…" internally: cite the recording number the AI read off the stamp instead.
+  const uploaded = file.startsWith('UP-');
+  const countyLabel = (res.countyName || '').replace(/, TX$/, '') || 'County';
+  const recNo = uploaded ? x?.recording_number : file;
+  const recDate = doc?.date || (uploaded && x?.recorded_date) || '';
+  const rec = [recDate && `recorded ${recDate}`, recNo ? `${uploaded ? countyLabel : 'Harris County'} Clerk file no. ${recNo}` : x?.instrument_date ? `dated ${x.instrument_date}` : '', opts.original || x?.principal_amount ? `original amount ${money(opts.original || x?.principal_amount)}` : ''].filter(Boolean).join(', ');
   const what = opts.kind === 'loan' ? 'loan secured by a deed of trust' : 'lien';
 
   const subject = `Payoff request: ${borrowers} – ${address}${accounts[0] ? ' – ' + accounts[0] : ''}`;

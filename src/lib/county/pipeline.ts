@@ -55,7 +55,7 @@ export async function uploadFiles(dealId: string, files: File[], base: CountyRes
 
 export async function removeUpload(dealId: string, file: string, base: CountyResult) {
   const j = await post('/api/county-records/upload', { action: 'remove', dealId, file });
-  return { ...base, attachments: j.attachments, extracted: j.extracted } as CountyResult;
+  return { ...base, attachments: j.attachments, extracted: j.extracted, payoff: undefined } as CountyResult;
 }
 
 /** Attach a set of clerk PDFs in batches of 4. Returns the updated result. */

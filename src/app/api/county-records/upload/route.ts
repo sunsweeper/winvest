@@ -72,7 +72,8 @@ export async function POST(req: Request) {
     await admin.storage.from('county-docs').remove([a.path]);
     const attachments = { ...(cur.attachments || {}) }; delete attachments[file];
     const extracted = { ...(cur.extracted || {}) }; delete extracted[file];
-    try { return await save({ ...cur, attachments, extracted }); } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }); }
+    // The saved estimate may rest on this document, so drop it until the payoff is re-run.
+    try { return await save({ ...cur, attachments, extracted, payoff: undefined }); } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }); }
   }
 
   return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
