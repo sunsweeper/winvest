@@ -1,3 +1,4 @@
+import { loadPrivateRows } from '@/lib/privateRows';
 import { NextResponse } from 'next/server';
 import { createClient, currentProfile } from '@/lib/supabase/server';
 
@@ -12,7 +13,7 @@ export async function GET() {
     db.from('deals').select('id, data, sort_order').order('sort_order', { nullsFirst: false }),
     db.from('records').select('collection, id, data'),
     db.from('deal_money').select('deal_id, data'),
-    db.from('deal_private').select('deal_id, data'),
+    loadPrivateRows(db),
   ]);
   // Put each deal's price sides, fees and profit back on it, and drop the asking price the database works out
   const m = new Map<string, Record<string, unknown>>();

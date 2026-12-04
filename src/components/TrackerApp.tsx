@@ -1,4 +1,5 @@
 'use client';
+import { loadPrivateRows } from '@/lib/privateRows';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -62,7 +63,7 @@ export default function TrackerApp({ me }: { me: Me }) {
     const [{ data, error }, m, p] = await Promise.all([
       supabase.from('deals').select('id, data, sort_order, updated_at'),
       isAdmin ? supabase.from('deal_money').select('deal_id, data') : Promise.resolve({ data: [], error: null }),
-      supabase.from('deal_private').select('deal_id, side, data'),
+      loadPrivateRows(supabase),
     ]);
     if (error || m.error || p.error) { say(`Couldn't load deals: ${(error || m.error || p.error)!.message}`); return; }
     setMoney(Object.fromEntries(((m.data || []) as { deal_id: string; data: Record<string, unknown> }[]).map(x => [x.deal_id, x.data])));

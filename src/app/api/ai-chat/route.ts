@@ -1,3 +1,4 @@
+import { loadPrivateRows } from '@/lib/privateRows';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient, currentProfile } from '@/lib/supabase/server';
 import { dealsForChat } from '@/lib/dealChat';
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   const [deals, money, priv] = await Promise.all([
     db.from('deals').select('id, data').order('sort_order', { ascending: true, nullsFirst: false }),
     isAdmin ? db.from('deal_money').select('deal_id, data') : Promise.resolve({ data: [], error: null }),
-    db.from('deal_private').select('deal_id, data'),   // row-level security hands each person only their side
+    loadPrivateRows(db),   // row-level security hands each person only their side
   ]);
   if (deals.error || money.error || priv.error) return json({ error: 'Could not load the deals. Try again.' }, 500);
   const moneyBy: Record<string, Record<string, unknown>> = {};
