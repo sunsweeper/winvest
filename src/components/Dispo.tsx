@@ -21,6 +21,8 @@ const store = { get(k: string) { try { return localStorage.getItem(k); } catch {
 
 export default function Dispo({ rows, me, update, onOpen, say }: { rows: DealRow[]; me: Me; update: UpdateDeal; onOpen: (id: string) => void; say: Say }) {
   const money = me.role === 'admin';
+  // Asking price and buyer offers: admins and Dispo staff only (other users see the contract price instead)
+  const seesAsk = money || !!me.dispo;
   const all = useMemo(() => X.dispoDeals(rows.map(r => r.data as D)), [rows]);
   const byId = useMemo(() => new Map(rows.map(r => [r.id, r.data as D])), [rows]);
   const [sub, setSub] = useState<'board' | 'hitlist' | 'territory' | 'buyers'>('board');
@@ -87,7 +89,7 @@ export default function Dispo({ rows, me, update, onOpen, say }: { rows: DealRow
           </div>
         </div>
         {view === 'pipeline'
-          ? <Pipeline all={all} q={q} money={money} move={move} onDetail={setDet} onOpen={onOpen} onContact={setContactFor} />
+          ? <Pipeline all={all} q={q} money={money} ask={seesAsk} move={move} onDetail={setDet} onOpen={onOpen} onContact={setContactFor} />
           : <Cards all={all} q={q} update={update} onOpen={onOpen} onMk={setMk} onHit={(dealId, itemId) => setHit({ dealId, itemId })} say={say} />}
       </>}
       {sub === 'hitlist' && <HitList all={all} onHit={(dealId, itemId) => setHit({ dealId, itemId })} />}
@@ -95,11 +97,11 @@ export default function Dispo({ rows, me, update, onOpen, say }: { rows: DealRow
         <DispoMap all={all} q={q} money={money} update={update} onOpen={onOpen} onMk={setMk} onDrill={setQ} say={say} />
         <Territory all={all} onDrill={k => { setQ(k); setSub('board'); }} />
       </>}
-      {sub === 'buyers' && <Buyers deals={rows.map(r => r.data as D)} money={money} onOpen={onOpen} />}
+      {sub === 'buyers' && <Buyers deals={rows.map(r => r.data as D)} money={money} ask={seesAsk} onOpen={onOpen} />}
 
       {hit && <HitModal all={all} byId={byId} dealId={hit.dealId} itemId={hit.itemId} update={update} onClose={() => setHit(null)} confirm={confirm} say={say} />}
       {det && byId.get(det) && X.inDispo(byId.get(det)) && (
-        <DetailModal d={byId.get(det)!} me={me} money={money} update={update} move={move} confirm={confirm} say={say}
+        <DetailModal d={byId.get(det)!} me={me} money={money} ask={seesAsk} update={update} move={move} confirm={confirm} say={say}
           onHit={(dealId, itemId) => setHit({ dealId, itemId })} onClose={() => setDet(null)} onOpen={id => { setDet(null); onOpen(id); }} />
       )}
       {mk && byId.get(mk) && <MarketingModal d={byId.get(mk)!} money={money} onClose={() => setMk(null)} say={say} />}
@@ -113,14 +115,14 @@ export default function Dispo({ rows, me, update, onOpen, say }: { rows: DealRow
 }
 
 // ── Pipeline (board) ──
-function Pipeline({ all, q, money, move, onDetail, onOpen, onContact }: {
-  all: D[]; q: string; money: boolean; move: (id: string, to: string) => void; onDetail: (id: string) => void; onOpen: (id: string) => void; onContact: (id: string) => void;
+function Pipeline({ all, q, money, ask, move, onDetail, onOpen, onContact }: {
+  all: D[]; q: string; money: boolean; ask: boolean; move: (id: string, to: string) => void; onDetail: (id: string) => void; onOpen: (id: string) => void; onContact: (id: string) => void;
 }) {
   const [attnF, setAttnF] = useState('');
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const today = new Date();
-  const attn = X.dispoAttention(all, today);
+  const attn = X.dispoAttention(all, today, ask);
   const counts = X.DSP_PIPE.map(p => ({ p, n: all.filter(d => X.dispoStageOf(d) === p.val).length }));
   let deals = all.filter(d => X.dspMatch(d, q));
   if (attnF && attn[attnF]) { const ids = new Set(attn[attnF]); deals = deals.filter(d => ids.has(d.id)); }
@@ -148,7 +150,7 @@ function Pipeline({ all, q, money, move, onDetail, onOpen, onContact }: {
                 <div className="tcb-hint">{p.hint}</div>
               </div>
               <div className="tcb-cards">
-                {col.map(d => <DspCard key={d.id} d={d} money={money} today={today} dragging={drag === d.id} onDrag={setDrag} move={move} onDetail={onDetail} onOpen={onOpen} onContact={onContact} />)}
+                {col.map(d => <DspCard key={d.id} d={d} money={money} ask={ask} today={today} dragging={drag === d.id} onDrag={setDrag} move={move} onDetail={onDetail} onOpen={onOpen} onContact={onContact} />)}
                 <div className="tcb-empty">{p.val === 'ctc' ? 'Moved here by TC' : col.length ? 'Drop here' : 'Drop deals here'}</div>
               </div>
             </div>
@@ -158,8 +160,8 @@ function Pipeline({ all, q, money, move, onDetail, onOpen, onContact }: {
     </>
   );
 }
-function DspCard({ d, money, today, dragging, onDrag, move, onDetail, onOpen, onContact }: {
-  d: D; money: boolean; today: Date; dragging: boolean; onDrag: (id: string | null) => void; move: (id: string, to: string) => void;
+function DspCard({ d, money, ask, today, dragging, onDrag, move, onDetail, onOpen, onContact }: {
+  d: D; money: boolean; ask: boolean; today: Date; dragging: boolean; onDrag: (id: string | null) => void; move: (id: string, to: string) => void;
   onDetail: (id: string) => void; onOpen: (id: string) => void; onContact: (id: string) => void;
 }) {
   const st = X.dispoStageOf(d), c = X.dspCalc(d, money), os = X.offersSummary(d), sh = X.nextShowing(d, today), fu = X.openFollowups(d);
@@ -175,12 +177,12 @@ function DspCard({ d, money, today, dragging, onDrag, move, onDetail, onOpen, on
       onDragStart={e => { onDrag(d.id); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', d.id); } catch { /* old browsers */ } }}
       onDragEnd={() => onDrag(null)} onClick={() => onDetail(d.id)}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' }}><div className="tcb-addr">{d.address || 'No address'}</div><div><DtcPill date={d.closing_date_buyer || d.closing_date} today={today} /></div></div>
-      <div className="tcb-meta"><TypeBadgeLg t={d.deal_type} /> {c.asking ? <b style={{ color: 'var(--navy)' }}>Asking {X.dspMoney(c.asking)}</b> : 'No asking price yet'}{c.arv ? ' · ARV ' + X.dspShort(c.arv) : ''}</div>
+      <div className="tcb-meta"><TypeBadgeLg t={d.deal_type} /> {!ask ? null : c.asking ? <b style={{ color: 'var(--navy)' }}>Asking {X.dspMoney(c.asking)}</b> : 'No asking price yet'}{c.arv ? ' · ARV ' + X.dspShort(c.arv) : ''}</div>
       {st === 'problem' && <div className="tcb-block title" title={d.dispo_problem}>🚧 {trunc(String(d.dispo_problem), 95)}</div>}
       {forced && <div className="tcb-forced" title={forced.reason}>⚠ Moved here with {(forced.missing || []).length} item(s) missing</div>}
       <div className="dspc-rows">
         <div><span className="lbl">Buyer</span>{buyer ? <b>{buyer}</b> : <span style={{ color: 'var(--text-muted)' }}>None yet</span>}</div>
-        <div><span className="lbl">Offers</span>{os.count ? <>{os.count}{os.best ? ' · best ' + X.dspMoney(os.best) : ''}{os.open ? <> · <b>{os.open} open</b></> : null}</> : <span style={{ color: 'var(--text-muted)' }}>None</span>}</div>
+        {ask && <div><span className="lbl">Offers</span>{os.count ? <>{os.count}{os.best ? ' · best ' + X.dspMoney(os.best) : ''}{os.open ? <> · <b>{os.open} open</b></> : null}</> : <span style={{ color: 'var(--text-muted)' }}>None</span>}</div>}
         <div><span className="lbl">Showing</span>{sh && shWhen ? <>{shWhen.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} {shWhen.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}{sh.buyer ? ' · ' + sh.buyer : ''}</> : <span style={{ color: 'var(--text-muted)' }}>None scheduled</span>}</div>
         {fu.length > 0 && <div style={{ color: '#b45309' }}><span className="lbl">Follow-ups</span><b>⚡ {fu.length} open</b> — {trunc((fu[0].buyer ? fu[0].buyer + ': ' : '') + (fu[0].issue || ''), 48)}</div>}
       </div>
@@ -402,19 +404,19 @@ function Territory({ all, onDrill }: { all: D[]; onDrill: (key: string) => void 
 }
 
 // ── Buyers ──
-function Buyers({ deals, money, onOpen }: { deals: D[]; money: boolean; onOpen: (id: string) => void }) {
+function Buyers({ deals, money, ask, onOpen }: { deals: D[]; money: boolean; ask: boolean; onOpen: (id: string) => void }) {
   const rows = X.dspBuyers(deals, money);
   return (
     <div className="tbl-wrap">
       {!rows.length ? <div className="dsp-empty">No buyers yet. Fill in <b>Buyer</b> on a deal and they will show up here automatically.</div> : (
-        <table className="tk-tbl"><thead><tr><th>Buyer</th><th>Contact</th><th>Buys In</th><th style={{ textAlign: 'right' }}>Deals</th><th style={{ textAlign: 'right' }}>Total Spent</th><th>Properties</th></tr></thead>
+        <table className="tk-tbl"><thead><tr><th>Buyer</th><th>Contact</th><th>Buys In</th><th style={{ textAlign: 'right' }}>Deals</th>{ask && <th style={{ textAlign: 'right' }}>Total Spent</th>}<th>Properties</th></tr></thead>
           <tbody>{rows.map(b => (
             <tr key={b.name}>
               <td style={{ fontWeight: 800 }}>{b.name}</td>
               <td>{b.phone}{b.email && <div style={{ color: 'var(--text-muted)' }}>{b.email}</div>}{!b.phone && !b.email ? '—' : null}</td>
               <td>{[...b.areas].map(a => <span key={a} className="type-badge tb-oth" style={{ marginRight: 4 }}>{a}</span>)}{!b.areas.size && '—'}</td>
               <td style={{ textAlign: 'right', fontWeight: 800 }}>{b.deals.length}</td>
-              <td style={{ textAlign: 'right' }}>{X.dspMoney(b.spent)}</td>
+              {ask && <td style={{ textAlign: 'right' }}>{X.dspMoney(b.spent)}</td>}
               <td>{b.deals.map(d => <div key={d.id} style={{ cursor: 'pointer', color: 'var(--navy)', fontWeight: 600 }} onClick={() => onOpen(d.id)}>{d.address}</div>)}</td>
             </tr>
           ))}</tbody></table>
@@ -425,8 +427,8 @@ function Buyers({ deals, money, onOpen }: { deals: D[]; money: boolean; onOpen: 
 }
 
 // ── Dispo window for one deal ──
-function DetailModal({ d, me, money, update, move, confirm, say, onHit, onClose, onOpen }: {
-  d: D; me: Me; money: boolean; update: UpdateDeal; move: (id: string, to: string) => void; confirm: ReturnType<typeof useConfirm>[0]; say: Say;
+function DetailModal({ d, me, money, ask, update, move, confirm, say, onHit, onClose, onOpen }: {
+  d: D; me: Me; money: boolean; ask: boolean; update: UpdateDeal; move: (id: string, to: string) => void; confirm: ReturnType<typeof useConfirm>[0]; say: Say;
   onHit: (dealId: string, itemId: string | null) => void; onClose: () => void; onOpen: (id: string) => void;
 }) {
   const buyers = useCollection<{ id: string; name: string }>('buyers');
@@ -458,7 +460,7 @@ function DetailModal({ d, me, money, update, move, confirm, say, onHit, onClose,
     <LgModal title={<>💼 {d.address || 'Deal'}</>} onClose={onClose} small={false}
       footer={<><button className="btn btn-secondary" onClick={() => onOpen(d.id)}>✏ Open full deal</button><button className="btn btn-primary" onClick={onClose}>Done</button></>}>
       <div className="dspd-top"><span className="dspd-stage" style={{ background: stColor }}>{X.dspName(st)}</span>
-        <span>Asking <b>{c.asking ? X.dspMoney(c.asking) : '—'}</b></span><span>ARV <b>{c.arv ? X.dspMoney(c.arv) : '—'}</b></span><span>Repairs <b>{c.repairs ? X.dspMoney(c.repairs) : '—'}</b></span>
+        {ask && <span>Asking <b>{c.asking ? X.dspMoney(c.asking) : '—'}</b></span>}<span>ARV <b>{c.arv ? X.dspMoney(c.arv) : '—'}</b></span><span>Repairs <b>{c.repairs ? X.dspMoney(c.repairs) : '—'}</b></span>
         <span>Buyer closing <b>{usDate(d.closing_date_buyer || d.closing_date)}</b></span></div>
       {st === 'problem'
         ? <div className="tcb-block title" style={{ fontSize: 12.5, padding: '7px 10px' }}>🚧 {d.dispo_problem} <button className="btn btn-secondary btn-xs" style={{ marginLeft: 6 }} onClick={() => move(d.id, base === 'ctc' ? 'buyer' : base)}>✓ Resolved</button></div>
@@ -468,7 +470,7 @@ function DetailModal({ d, me, money, update, move, confirm, say, onHit, onClose,
           <datalist id="dspd-buyers">{buyers.items.map(b => <option key={b.id} value={b.name} />)}</datalist>
           <button className="btn btn-secondary btn-sm" onClick={() => upd(x => ({ ...x, buyer_contract: buyer.trim() }), buyer.trim() ? 'Buyer saved ✓' : 'Buyer cleared')}>Save buyer</button></div>
       </div>
-      <div className="dspd-sec"><div className="dspd-h">Offers <span>{os.count ? `${os.count} · best ${X.dspMoney(os.best)}` : ''}</span></div>
+      {ask && <div className="dspd-sec"><div className="dspd-h">Offers <span>{os.count ? `${os.count} · best ${X.dspMoney(os.best)}` : ''}</span></div>
         {(d.offers || []).length ? <table className="dspd-tbl"><tbody>{(d.offers as any[]).map(o => (
           <tr key={o.id}><td><b>{o.buyer || '—'}</b></td><td>{o.amount ? X.dspMoney(o.amount) : '—'}</td><td>{o.date ? usDate(o.date) : ''}</td>
             <td><select className={`fi dspd-st ${o.status}`} value={o.status} onChange={e => offerStatus(o.id, e.target.value)}>{X.OFFER_STATUSES.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select></td>
@@ -484,7 +486,7 @@ function DetailModal({ d, me, money, update, move, confirm, say, onHit, onClose,
             const e = await upd((x, at) => X.upsertListItem(x, 'offers', { id: newId(), buyer: offer.buyer.trim(), amount, date: offer.date, status: 'pending' }, at, me.name), 'Offer added ✓');
             if (!e) setOffer({ buyer: '', amount: '', date: ymd(new Date()) });
           }}>+ Offer</button></div>
-      </div>
+      </div>}
       <div className="dspd-sec"><div className="dspd-h">Showings</div>
         {(d.showings || []).length ? <table className="dspd-tbl"><tbody>{(d.showings as any[]).slice().sort((a, b) => String(a.when).localeCompare(String(b.when))).map(s => {
           const w = new Date(s.when);

@@ -106,7 +106,8 @@ For "liens", list each lien, judgment, HOA lien, tax lien, mechanic's lien, lis 
 Then write "summary": 3 to 6 plain sentences for the acquisitions team. State which loans and liens drive the payoff, how it compares to the mortgage balance the team entered (if any), and anything alarming. Be blunt and specific. The loan balances are estimates from the original amount and an assumed rate; say so once, briefly.
 "questions": up to 5 short things to ask the seller or the title company that would settle the biggest unknowns.
 "confidence": high only when every loan's status is backed by a document; low when key documents could not be read or the picture rests on name matches.
-Use only the data given. Never invent file numbers, amounts or lenders.`;
+Use only the data given. Never invent file numbers, amounts or lenders.
+Everyone on the team reads this, so never state or hint at our purchase (contract) price, the asking price, buyer offers, our fee or the spread, even if the notes mention them; compare the payoff only to the mortgage balance the team entered and the county values.`;
 
 export function aiError(e: unknown) {
   if (e instanceof Anthropic.AuthenticationError) return 'The AI key in Vercel was rejected. An admin needs to check ANTHROPIC_API_KEY.';
@@ -255,7 +256,7 @@ export async function assessDeal(admin: SupabaseClient, dealId: string, who: str
     today: new Date().toISOString().slice(0, 10),
     deal: {
       address: d.address, seller: d.seller_name, second_owner: d.owner_name2, occupancy: d.occupancy,
-      mortgage_balance_entered_by_team: d.mortgage_balance || null, contract_price: d.contract_price || null, asking_price: d.asking_price || null,
+      mortgage_balance_entered_by_team: d.mortgage_balance || null,
       arv: d.arv || null, notes: String(d.notes || '').slice(0, 2000), title_issue_note: d.title_issue_note || null,
     },
     county: {

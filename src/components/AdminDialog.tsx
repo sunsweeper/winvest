@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Me } from './TrackerApp';
 import IntakeLinkSection from './IntakeLinkSection';
 
-interface U { id: string; full_name: string; email: string; role: 'admin' | 'user'; active: boolean }
+interface U { id: string; full_name: string; email: string; role: 'admin' | 'user'; dispo?: boolean; active: boolean }
+const accessOf = (u: U) => (u.role === 'admin' ? 'admin' : u.dispo ? 'dispo' : 'user');
+const ACCESS = { admin: { role: 'admin', dispo: false }, dispo: { role: 'user', dispo: true }, user: { role: 'user', dispo: false } } as const;
 
 export default function AdminDialog({ me, onClose, onImported, say }: { me: Me; onClose: () => void; onImported: () => void; say: (m: string) => void }) {
   const [users, setUsers] = useState<U[]>([]);
@@ -69,9 +71,10 @@ export default function AdminDialog({ me, onClose, onImported, say }: { me: Me; 
                       <td>{u.full_name}{u.id === me.id ? ' (you)' : ''}</td>
                       <td>{u.email}</td>
                       <td>
-                        <select aria-label={`Access for ${u.full_name}`} value={u.role} disabled={u.id === me.id} onChange={e => patch(u.id, { role: e.target.value as U['role'] })}>
+                        <select aria-label={`Access for ${u.full_name}`} value={accessOf(u)} disabled={u.id === me.id} onChange={e => patch(u.id, ACCESS[e.target.value as keyof typeof ACCESS])}>
                           <option value="admin">Admin (everything)</option>
-                          <option value="user">User</option>
+                          <option value="dispo">User: Dispo (asking price, no contract price)</option>
+                          <option value="user">User (contract price, no asking price)</option>
                         </select>
                       </td>
                       <td>
@@ -93,14 +96,14 @@ export default function AdminDialog({ me, onClose, onImported, say }: { me: Me; 
               <div className="fld"><label htmlFor="nu-email">Email</label><input id="nu-email" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} required /></div>
               <div className="fld"><label htmlFor="nu-pass">Temporary password (10+ characters)</label><input id="nu-pass" type="text" autoComplete="new-password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} required minLength={10} /></div>
               <div className="fld"><label htmlFor="nu-role">Access</label>
-                <select id="nu-role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}><option value="user">User</option><option value="admin">Admin (everything)</option></select>
+                <select id="nu-role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}><option value="user">User (contract price, no asking price)</option><option value="dispo">User: Dispo (asking price, no contract price)</option><option value="admin">Admin (everything)</option></select>
               </div>
             </div>
             <div style={{ marginTop: 10 }}><button className="btn primary" disabled={busy}>Add person</button></div>
           </form>
 
           <div className="note">
-            <b>Users</b> can view, add and edit deals. <b>Admins</b> can also delete deals, manage people, import, and download backups. WinFin, monthly P&amp;L and platform logins are admin-only.
+            <b>Users</b> can view, add and edit deals but never see a fee or profit. To keep them from working one out, a user sees one side of the price only: <b>Dispo</b> users see the asking price and buyer offers, never the contract price; other users see the contract price, never the asking price or offers. <b>Admins</b> can also delete deals, manage people, import, and download backups. WinFin, monthly P&amp;L and platform logins are admin-only.
           </div>
 
           <IntakeLinkSection say={say} />

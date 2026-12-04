@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient, currentProfile } from '@/lib/supabase/server';
 import { dealsForChat } from '@/lib/dealChat';
+import { priceView } from '@/lib/dealModel';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -28,14 +29,17 @@ export async function POST(req: Request) {
 
   const t0 = Date.now();
   const isAdmin = me.role === 'admin';
+  const view = priceView({ role: me.role, dispo: !!me.dispo });
   const db = await createClient();
-  const [deals, money] = await Promise.all([
+  const [deals, money, priv] = await Promise.all([
     db.from('deals').select('id, data').order('sort_order', { ascending: true, nullsFirst: false }),
     isAdmin ? db.from('deal_money').select('deal_id, data') : Promise.resolve({ data: [], error: null }),
+    db.from('deal_private').select('deal_id, data'),   // row-level security hands each person only their side
   ]);
-  if (deals.error || money.error) return json({ error: 'Could not load the deals. Try again.' }, 500);
-  const moneyBy = Object.fromEntries(((money.data || []) as { deal_id: string; data: Record<string, unknown> }[]).map(x => [x.deal_id, x.data]));
-  const data = dealsForChat(((deals.data || []) as { id: string; data: Record<string, unknown> }[]).map(r => ({ ...r.data, id: r.id })), moneyBy, isAdmin);
+  if (deals.error || money.error || priv.error) return json({ error: 'Could not load the deals. Try again.' }, 500);
+  const moneyBy: Record<string, Record<string, unknown>> = {};
+  for (const x of [...((priv.data || []) as { deal_id: string; data: Record<string, unknown> }[]), ...((money.data || []) as { deal_id: string; data: Record<string, unknown> }[])]) moneyBy[x.deal_id] = { ...moneyBy[x.deal_id], ...x.data };
+  const data = dealsForChat(((deals.data || []) as { id: string; data: Record<string, unknown> }[]).map(r => ({ ...r.data, id: r.id })), moneyBy, view);
   const tDb = Date.now() - t0;
   const today = new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -43,7 +47,7 @@ export async function POST(req: Request) {
 Answer only from the deal data below. If the data does not contain what is needed, say plainly that the tracker doesn't have that information; never guess, estimate or fill gaps from general knowledge. When you count, total or list deals, be exact and name the deals (by address) when there are only a few. Dates in the data are YYYY-MM-DD; money fields are dollars.
 You can only read. If asked to change a deal, say that changes are made in the deal itself.
 Keep answers short and plain: no tables, no headings. Use "- " bullet lines for lists and **bold** sparingly.
-${isAdmin ? '' : 'This person is not an admin: fees, profit, splits, financing and expenses are not in their data. If asked, say those are admin-only.'}
+${view === 'all' ? '' : `This person is not an admin: assignment fees, profit, reductions, splits and financing are not in their data. ${view === 'dispo' ? 'They also do not get the contract price or heir payout amounts.' : 'They also do not get the asking price or buyer offers.'} If asked for any of those, or to work one out, say they are admin-only. Never estimate a fee, profit or spread.`}
 Today is ${today} (Central time).`;
 
   const client = new Anthropic();

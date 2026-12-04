@@ -12,8 +12,9 @@ import { heirProblems, signatureProgress, heirsOf, percentOk, HEIR_BUCKET } from
 import { startRun } from '@/lib/county/pipeline';
 import CountyRecords from './CountyRecords';
 import { DealExpenses, DealSplit, moneyProblems, cleanExpenses } from './DealMoney';
+import { priceView } from '@/lib/dealModel';
 
-type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean };
+type F = { k: string; label: string; type?: 'text' | 'date' | 'money' | 'yesno' | 'select' | 'url' | 'tel' | 'email' | 'textarea'; opts?: string[]; full?: boolean; list?: string; /** admins only (fees and profit) */ admin?: boolean; /** contract side of the price: hidden from Dispo staff */ contract?: boolean };
 
 const SECTIONS: { title: string; fields: F[] }[] = [
   { title: 'Property', fields: [
@@ -44,7 +45,7 @@ const SECTIONS: { title: string; fields: F[] }[] = [
     { k: 'acquisition', label: 'Acquisition', list: 'acq' },
   ] },
   { title: 'Financials', fields: [
-    { k: 'contract_price', label: 'Contract Price ($)', type: 'money' },
+    { k: 'contract_price', label: 'Contract Price ($)', type: 'money', contract: true },
     { k: 'assignment_fee', label: 'Projected Assignment Fee ($)', type: 'money', admin: true },
     { k: 'reduction', label: 'Was there a reduction?', type: 'yesno', admin: true },
     { k: 'reduction_amount', label: 'Reduction Amount ($)', type: 'money', admin: true },
@@ -229,7 +230,7 @@ export default function DealPanel({ row, me, onClose, onSave, onDelete, say }: {
         <div className="sheet-b">
           {ptab === 'details' && <>
             {SECTIONS.map(s => (
-              <div key={s.title} className="sec"><h3>{s.title}</h3><div className="grid">{s.fields.filter(f => !f.admin || me.role === 'admin').map(field)}</div></div>
+              <div key={s.title} className="sec"><h3>{s.title}</h3><div className="grid">{s.fields.filter(f => (!f.admin || me.role === 'admin') && (!f.contract || priceView(me) !== 'dispo')).map(field)}</div></div>
             ))}
             {stageUp === 'CLOSED' && <div className="sec"><h3>Closing</h3><div className="grid">
               {[...CLOSED_FIELDS, ...(d.close_type === 'Settlement' ? SETTLEMENT_FIELDS.filter(f => f.k !== 'settlement_reason_other' || d.settlement_reason === 'Other') : [])]

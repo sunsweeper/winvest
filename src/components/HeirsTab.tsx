@@ -49,7 +49,8 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing, onUp
   }, [supabase, d.id]);
   // A County estimate pulled for an older address doesn't describe this property: fall back to the mortgage balance.
   const countyStale = !!payoff && payoff.addr?.trim().toLowerCase() !== String(d.address || '').trim().toLowerCase();
-  const proceeds = heirProceeds(d, countyStale ? null : payoff);
+  // Dispo staff never get heir dollars: with the County payoff they give the contract price away.
+  const proceeds = me.role !== 'admin' && me.dispo ? { amount: null, estimated: false, basis: null } : heirProceeds(d, countyStale ? null : payoff);
   const b = proceeds.basis;
   const prog = signatureProgress(d);
 
@@ -127,13 +128,13 @@ export default function HeirsTab({ d, setD, me, supabase, say, showMissing, onUp
           {prog.total > 0 && <span className={`sigprog ${prog.signed === prog.total ? 'all' : ''}`}>{prog.signed}/{prog.total} documents signed</span>}
           {heirs.length > 0 && <span className={`pcttot ${ok ? 'ok' : 'bad'}`}>{ok ? '✓ Shares total 100%' : `Shares total ${total}%, should be 100%`}</span>}
         </div>
-        <div className="heirs-proc">
+        {me.role === 'admin' || !me.dispo ? <div className="heirs-proc">
           <label htmlFor="f-heir_proceeds">Net proceeds to heirs ($)</label>
           <input id="f-heir_proceeds" inputMode="decimal" value={String(d.heir_proceeds ?? '')}
             placeholder={proceeds.estimated && proceeds.amount !== null ? `Est. ${usd(proceeds.amount)}` : 'From settlement statement'}
             onChange={e => { const v = e.target.value.replace(/[^0-9.]/g, ''); setD(x => ({ ...x, heir_proceeds: v })); }} />
           {!proceeds.estimated && <span className="muted small">Typed amount (settlement statement). Clear it to use the estimate.</span>}
-        </div>
+        </div> : null}
       </div>
       {heirs.length > 0 && proceeds.estimated && b && (
         <div className="heirs-basis">

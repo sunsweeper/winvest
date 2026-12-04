@@ -304,3 +304,15 @@ export const MONEY_KEYS = ['assignment_fee', 'actual_profit', 'reduction', 'redu
   'financing_provided', 'financing_amount', 'financing_profit', 'financing_notes'] as const;
 export const pickMoney = (d: Record<string, unknown>) =>
   Object.fromEntries(MONEY_KEYS.filter(k => k in d).map(k => [k, d[k]]));
+
+/** The two sides of a deal's price, kept apart so nobody but an admin sees both (the gap is the fee).
+ *  Contract side: admins and regular users who are not Dispo staff. Dispo side: admins and Dispo staff.
+ *  The database keeps them in deal_private; keep in sync with public.contract_keys() / public.dispo_keys(). */
+export const CONTRACT_KEYS = ['contract_price', 'heir_proceeds', 'heir_closing_costs'] as const;
+export const DISPO_KEYS = ['offers', 'asking_price'] as const;
+const pick = (keys: readonly string[]) => (d: Record<string, unknown>) => Object.fromEntries(keys.filter(k => k in d).map(k => [k, d[k]]));
+export const pickContract = pick(CONTRACT_KEYS);
+export const pickDispo = pick(DISPO_KEYS.filter(k => k !== 'asking_price'));
+/** What this person may see: 'all' (admin), 'dispo' (asking price + offers, never contract price), 'contract' (the reverse). */
+export type PriceView = 'all' | 'dispo' | 'contract';
+export const priceView = (me: { role: string; dispo?: boolean }): PriceView => (me.role === 'admin' ? 'all' : me.dispo ? 'dispo' : 'contract');

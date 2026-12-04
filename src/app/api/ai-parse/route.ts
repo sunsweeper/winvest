@@ -53,7 +53,10 @@ export async function POST(req: Request) {
     if (!out || out.type !== 'text') return NextResponse.json({ error: 'The AI did not return any fields. Try again.' }, { status: 502 });
     let raw: Record<string, unknown>;
     try { raw = JSON.parse(out.text); } catch { return NextResponse.json({ error: 'The AI answer could not be read. Try again.' }, { status: 502 }); }
-    return NextResponse.json({ result: cleanResult(raw) });
+    const result = cleanResult(raw);
+    // Dispo staff never get the contract price (with the asking price it gives the fee away)
+    if (me.role !== 'admin' && me.dispo) delete result.contract_price;
+    return NextResponse.json({ result });
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return NextResponse.json({ error: 'The AI key in Vercel was rejected. An admin needs to check ANTHROPIC_API_KEY.' }, { status: 503 });
     if (e instanceof Anthropic.RateLimitError) return NextResponse.json({ error: 'The AI is busy. Wait a minute and try again.' }, { status: 429 });

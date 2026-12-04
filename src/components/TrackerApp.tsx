@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { ACTIVE_STAGES, pickMoney, type Deal } from '@/lib/dealModel';
+import { ACTIVE_STAGES, pickMoney, pickContract, pickDispo, priceView, type Deal } from '@/lib/dealModel';
 import { PayoffStatusProvider } from './PayoffIcon';
 import DealDatabase from './DealDatabase';
 import DealPanel from './DealPanel';
@@ -17,7 +17,7 @@ import Dispo from './Dispo';
 import KpiDashboard from './KpiDashboard';
 import { onTcTracker } from '@/lib/tc';
 
-export interface Me { id: string; name: string; role: 'admin' | 'user'; email?: string }
+export interface Me { id: string; name: string; role: 'admin' | 'user'; dispo?: boolean; email?: string }
 export interface DealRow { id: string; data: Deal; sort_order: number | null; updated_at: string }
 
 const TABS: [string, string][] = [
@@ -33,10 +33,14 @@ export default function TrackerApp({ me }: { me: Me }) {
   const [rawRows, setRows] = useState<DealRow[]>([]);
   // Admins only: fees, profit, split and financing, kept apart from the deal (see deal_money)
   const [money, setMoney] = useState<Record<string, Record<string, unknown>>>({});
+  // One side of the price each (contract side / Dispo side), as the database allows this person (see deal_private)
+  const [priv, setPriv] = useState<Record<string, Record<string, unknown>>>({});
   const isAdmin = me.role === 'admin';
-  const rows = useMemo(() => (isAdmin
-    ? rawRows.map(r => (money[r.id] ? { ...r, data: { ...r.data, ...money[r.id] } } : r))
-    : rawRows), [rawRows, money, isAdmin]);
+  const view = priceView(me);
+  const rows = useMemo(() => rawRows.map(r => {
+    const p = priv[r.id], m = isAdmin ? money[r.id] : undefined;
+    return p || m ? { ...r, data: { ...r.data, ...(p || {}), ...(m || {}) } } : r;
+  }), [rawRows, money, priv, isAdmin]);
   const [loaded, setLoaded] = useState(false);
   const [live, setLive] = useState(false);
   const [tab, setTab] = useState('db');
@@ -55,12 +59,16 @@ export default function TrackerApp({ me }: { me: Me }) {
   useEffect(() => { rowsRef.current = rows; }, [rows]);
 
   const load = useCallback(async () => {
-    const [{ data, error }, m] = await Promise.all([
+    const [{ data, error }, m, p] = await Promise.all([
       supabase.from('deals').select('id, data, sort_order, updated_at'),
       isAdmin ? supabase.from('deal_money').select('deal_id, data') : Promise.resolve({ data: [], error: null }),
+      supabase.from('deal_private').select('deal_id, side, data'),
     ]);
-    if (error || m.error) { say(`Couldn't load deals: ${(error || m.error)!.message}`); return; }
+    if (error || m.error || p.error) { say(`Couldn't load deals: ${(error || m.error || p.error)!.message}`); return; }
     setMoney(Object.fromEntries(((m.data || []) as { deal_id: string; data: Record<string, unknown> }[]).map(x => [x.deal_id, x.data])));
+    const pv: Record<string, Record<string, unknown>> = {};
+    for (const x of (p.data || []) as { deal_id: string; data: Record<string, unknown> }[]) pv[x.deal_id] = { ...pv[x.deal_id], ...x.data };
+    setPriv(pv);
     setRows((data || []) as DealRow[]);
     setLoaded(true);
   }, [supabase, say, isAdmin]);
@@ -90,14 +98,26 @@ export default function TrackerApp({ me }: { me: Me }) {
         setMoney(m => ({ ...m, [n.deal_id]: n.data }));
       })
       .subscribe() : null;
-    return () => { supabase.removeChannel(ch); if (mch) supabase.removeChannel(mch); };
+    // The price side(s) this person may read; the database sends nobody a side they can't read
+    const pch = supabase
+      .channel(`deal-private-${Math.random().toString(36).slice(2, 8)}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'deal_private' }, payload => {
+        if (payload.eventType === 'DELETE') return;
+        const n = payload.new as { deal_id: string; side: string; data: Record<string, unknown> };
+        setPriv(x => ({ ...x, [n.deal_id]: { ...x[n.deal_id], ...n.data, ...(n.data.asking_price === undefined && n.side === 'dispo' ? { asking_price: undefined } : {}) } }));
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(ch); supabase.removeChannel(pch); if (mch) supabase.removeChannel(mch); };
   }, [supabase, isAdmin]);
 
   const keepMoney = useCallback((deal: Deal) => {
+    // Show what was just saved at once; the database's copy (and the asking price it works out) follows live.
+    const p = { ...(view !== 'dispo' ? pickContract(deal) : {}), ...(view !== 'contract' ? pickDispo(deal) : {}) };
+    if (Object.keys(p).length) setPriv(x => ({ ...x, [deal.id]: { ...x[deal.id], ...p } }));
     if (!isAdmin) return;
     const m = pickMoney(deal);
     if (Object.keys(m).length) setMoney(x => ({ ...x, [deal.id]: { ...x[deal.id], ...m } }));
-  }, [isAdmin]);
+  }, [isAdmin, view]);
 
   /** Save one deal. Refuses if someone else saved it since it was opened. */
   const saveDeal = useCallback(async (deal: Deal, opts: { isNew?: boolean; expectUpdatedAt?: string } = {}) => {
