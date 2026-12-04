@@ -117,7 +117,8 @@ export const DSP_ATTN = [
   { k: 'noOffers', label: 'No offers after 7 days', icon: '∅', col: '#64748b' },
   { k: 'notStarted', label: 'Still in Prep (3+ days)', icon: '◌', col: '#475569' },
 ];
-export function dispoAttention(deals: D[], today = new Date()) {
+/** seesOffers = false for users who can't see offers (they'd see every marketed deal as "no offers"). */
+export function dispoAttention(deals: D[], today = new Date(), seesOffers = true) {
   const t = ymd(today);
   const out: Record<string, string[]> = {}; DSP_ATTN.forEach(a => { out[a.k] = []; });
   (deals || []).forEach(d => {
@@ -130,7 +131,7 @@ export function dispoAttention(deals: D[], today = new Date()) {
     if (st === 'marketing' || st === 'offers') {
       const h = ((d.dispo_history || []) as any[]).filter(x => x.to === 'marketing').slice(-1)[0];
       const since = h && h.at ? daysBetween(ymd(new Date(stamp(h.at)!)), t) : null;
-      if (since !== null && since >= 7 && !offersSummary(d).count) out.noOffers.push(d.id);
+      if (seesOffers && since !== null && since >= 7 && !offersSummary(d).count) out.noOffers.push(d.id);
     }
     const signedAgo = daysBetween(d.signing_date, t);
     if (st === 'prep' && signedAgo !== null && signedAgo >= 3) out.notStarted.push(d.id);
@@ -142,16 +143,16 @@ export function dispoAttention(deals: D[], today = new Date()) {
 export const dspNum = (v: unknown) => { if (v === null || v === undefined || v === '') return 0; const n = parseFloat(String(v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? 0 : n; };
 export const dspMoney = (v: unknown) => '$' + Math.round(dspNum(v)).toLocaleString('en-US');
 export const dspShort = (v: unknown) => { const n = dspNum(v); if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(n % 1e6 === 0 ? 0 : 1) + 'M'; if (Math.abs(n) >= 1000) return '$' + Math.round(n / 1000) + 'k'; return '$' + Math.round(n); };
-/** Buyer price, all-in, % of ARV … Without money access the fee is never used: asking comes from asking_price. */
+/** Buyer price, all-in, % of ARV … Admins work the asking price out from contract price + fee. Nobody else ever
+ *  gets the fee: Dispo staff get the asking price the database works out (and no contract price), other users
+ *  get the contract price and no asking price, so asking stays 0 for them. */
 export function dspCalc(d: D, canSeeMoney = true) {
-  const src = !canSeeMoney && d && d.asking_price != null ? { ...d, assignment_fee: String(dspNum(d.asking_price) - dspNum(d.contract_price)) } : d;
-  const contract = dspNum(src.contract_price), fee = dspNum(src.assignment_fee), actual = dspNum(src.actual_profit);
-  const arv = dspNum(src.arv), repairs = dspNum(src.repair_estimate);
-  const asking = contract + fee, realized = actual || fee, allIn = asking + repairs;
-  const pctARV = arv ? allIn / arv : 0, buyerProfit = arv ? arv - allIn - arv * 0.1 : 0, mao70 = arv ? arv * 0.7 - repairs : 0;
-  const c = { contract, fee, actual, arv, repairs, asking, realized, allIn, pctARV, buyerProfit, mao70 };
-  if (!canSeeMoney) { c.fee = 0; c.actual = 0; c.realized = 0; }
-  return c;
+  const contract = dspNum(d.contract_price), fee = canSeeMoney ? dspNum(d.assignment_fee) : 0, actual = canSeeMoney ? dspNum(d.actual_profit) : 0;
+  const arv = dspNum(d.arv), repairs = dspNum(d.repair_estimate);
+  const asking = canSeeMoney ? (contract || fee ? contract + fee : 0) : dspNum(d.asking_price);
+  const realized = actual || fee, allIn = asking ? asking + repairs : 0;
+  const pctARV = arv && allIn ? allIn / arv : 0, buyerProfit = arv && allIn ? arv - allIn - arv * 0.1 : 0, mao70 = arv ? arv * 0.7 - repairs : 0;
+  return { contract, fee, actual, arv, repairs, asking, realized, allIn, pctARV, buyerProfit, mao70 };
 }
 const DSP_STAGE_MAP: Record<string, string> = { CLOSED: 'sold', DEAD: 'dead', PENDING: 'pending', HOT: 'active', WARM: 'active', COLD: 'active', ATTENTION: 'active',
   'PENDING PHOTOS': 'active', MLS: 'active', 'MEMO FILED': 'active', 'LIS PENDENS': 'active' };
@@ -228,32 +229,36 @@ const fmtDate = (s?: string) => (s ? usDate(s) : '—');
 export function dspBuildMk(d: D, tab: string, canSeeMoney: boolean) {
   const c = dspCalc(d, canSeeMoney), g = dspGeo(d), addr = d.address || '';
   const P = (n: number) => (n * 100).toFixed(0) + '%';
+  // Users who don't see the asking price get a blank to fill in (Dispo or an admin has the number)
+  const price = c.asking ? dspMoney(c.asking) : '[price]';
   const L: string[] = [];
   if (tab === 'sms') {
     L.push(`🏠 NEW DEAL — ${g.city || ''}${g.zip ? ' ' + g.zip : ''}`.trim());
     L.push(addr);
     if (dspPropLine(d)) L.push(dspPropLine(d));
-    L.push('Price: ' + dspMoney(c.asking));
+    L.push('Price: ' + price);
     if (c.repairs) L.push('Repairs: ~' + dspMoney(c.repairs));
     if (c.arv) L.push('ARV: ' + dspMoney(c.arv));
-    if (c.arv) L.push(`All-in: ${dspMoney(c.allIn)} (${P(c.pctARV)} of ARV)`);
+    if (c.arv && c.allIn) L.push(`All-in: ${dspMoney(c.allIn)} (${P(c.pctARV)} of ARV)`);
     L.push(''); L.push('Cash or hard money, quick close. Reply YES for photos & details.');
     return L.join('\n');
   }
   if (tab === 'email') {
-    L.push(`SUBJECT: [${g.city || 'NEW'}${g.zip ? ' ' + g.zip : ''}] ${dspPropLine(d) || 'Investment property'} — ${dspMoney(c.asking)}${c.arv ? ' | ARV ' + dspMoney(c.arv) : ''}`);
+    L.push(`SUBJECT: [${g.city || 'NEW'}${g.zip ? ' ' + g.zip : ''}] ${dspPropLine(d) || 'Investment property'} — ${price}${c.arv ? ' | ARV ' + dspMoney(c.arv) : ''}`);
     L.push(''); L.push('Hey —'); L.push('');
     L.push(`Just locked up a new one in ${g.city || 'the area'}${g.county ? ` (${g.county} County)` : ''}. Numbers below.`);
     L.push(''); L.push(addr);
     if (dspPropLine(d)) L.push(dspPropLine(d));
     L.push('');
-    L.push('Price to you .......... ' + dspMoney(c.asking));
+    L.push('Price to you .......... ' + price);
     if (c.repairs) L.push('Estimated repairs ..... ' + dspMoney(c.repairs));
     if (c.arv) {
       L.push('ARV ................... ' + dspMoney(c.arv));
-      L.push('All-in ................ ' + dspMoney(c.allIn));
-      L.push('% of ARV .............. ' + P(c.pctARV));
-      L.push('Est. profit ........... ' + dspMoney(c.buyerProfit) + '  (after ~10% closing/holding)');
+      if (c.allIn) {
+        L.push('All-in ................ ' + dspMoney(c.allIn));
+        L.push('% of ARV .............. ' + P(c.pctARV));
+        L.push('Est. profit ........... ' + dspMoney(c.buyerProfit) + '  (after ~10% closing/holding)');
+      }
     }
     L.push('');
     if (d.occupancy) L.push('Occupancy: ' + d.occupancy);
@@ -268,9 +273,9 @@ export function dspBuildMk(d: D, tab: string, canSeeMoney: boolean) {
     L.push(`🔥 OFF-MARKET — ${g.city || ''}${g.county ? ', ' + g.county + ' County' : ''}${g.state ? ', ' + g.state : ''}`);
     L.push('');
     if (dspPropLine(d)) L.push('📐 ' + dspPropLine(d));
-    L.push('💵 Asking: ' + dspMoney(c.asking));
+    L.push('💵 Asking: ' + price);
     if (c.repairs) L.push('🔨 Repairs: ~' + dspMoney(c.repairs));
-    if (c.arv) L.push(`📈 ARV: ${dspMoney(c.arv)}  (${P(c.pctARV)} all-in)`);
+    if (c.arv) L.push(`📈 ARV: ${dspMoney(c.arv)}${c.allIn ? `  (${P(c.pctARV)} all-in)` : ''}`);
     if (d.occupancy) L.push('🔑 ' + d.occupancy);
     L.push('');
     L.push('Cash / hard money only. Quick close, clean title, assignable contract.');
@@ -287,8 +292,8 @@ export function dspBuildMk(d: D, tab: string, canSeeMoney: boolean) {
     L.push('Stage: ' + (d.stage || '—') + '   |   ' + (d.deal_type || '—'));
     L.push('');
     L.push('MY NUMBERS');
-    L.push('  Under contract at ..... ' + dspMoney(c.contract));
-    L.push('  Buyer price ........... ' + dspMoney(c.asking));
+    if (c.contract) L.push('  Under contract at ..... ' + dspMoney(c.contract));
+    if (c.asking) L.push('  Buyer price ........... ' + dspMoney(c.asking));
     if (canSeeMoney) L.push('  My fee ................ ' + dspMoney(c.fee));
     if (canSeeMoney && c.actual) L.push('  Actual profit ......... ' + dspMoney(c.actual));
     if (dspNum(d.emd_amount)) L.push('  EMD ................... ' + dspMoney(d.emd_amount));
@@ -325,12 +330,14 @@ export function dspBuildMk(d: D, tab: string, canSeeMoney: boolean) {
   L.push(bar); L.push('  ' + addr.toUpperCase());
   if (dspAreaLine(d)) L.push('  ' + dspAreaLine(d));
   L.push(bar); L.push('');
-  L.push('PRICE TO YOU:  ' + dspMoney(c.asking));
+  L.push('PRICE TO YOU:  ' + price);
   if (c.arv) {
     L.push('ARV:           ' + dspMoney(c.arv));
     L.push('REPAIRS (est): ' + dspMoney(c.repairs));
-    L.push('ALL-IN:        ' + dspMoney(c.allIn) + '   (' + P(c.pctARV) + ' of ARV)');
-    L.push('EST. PROFIT:   ' + dspMoney(c.buyerProfit) + '   (after ~10% closing/holding/selling)');
+    if (c.allIn) {
+      L.push('ALL-IN:        ' + dspMoney(c.allIn) + '   (' + P(c.pctARV) + ' of ARV)');
+      L.push('EST. PROFIT:   ' + dspMoney(c.buyerProfit) + '   (after ~10% closing/holding/selling)');
+    }
   }
   L.push('');
   L.push('─── PROPERTY ─────────────────────────');
@@ -342,7 +349,7 @@ export function dspBuildMk(d: D, tab: string, canSeeMoney: boolean) {
   row('County', g.county); row('City', g.city); row('Zip', g.zip);
   L.push('');
   L.push('─── TERMS ────────────────────────────');
-  L.push('  ' + 'Buyer pays '.padEnd(19, '.') + ' ' + dspMoney(c.asking) + ' + closing costs');
+  L.push('  ' + 'Buyer pays '.padEnd(19, '.') + ' ' + price + ' + closing costs');
   if (d.closing_date) L.push('  ' + 'Close by '.padEnd(19, '.') + ' ' + fmtDate(d.closing_date));
   L.push('  ' + 'Funds '.padEnd(19, '.') + ' Cash or hard money — POF required');
   L.push('  ' + 'Deposit '.padEnd(19, '.') + ' Non-refundable EMD to title at signing');

@@ -112,7 +112,7 @@ export default function DealDatabase({ rows, onOpen, onSave, onReorder, say }: {
         case 'address': return addrNum(d.address);
         case 'stage': { const i = STAGE_SORT.indexOf(String(d.stage)); return i < 0 ? 99 : i; }
         case 'type': { const i = DEAL_TYPES.indexOf(String(d.deal_type)); return i < 0 ? 99 : i; }
-        case 'price': return Number(d.contract_price) || 0;
+        case 'price': return Number(d.contract_price ?? d.asking_price) || 0;
         case 'closing': return d.closing_date || '9999';
         case 'dtc': { const n = daysUntil(d.closing_date, today); return n === null ? 99999 : n; }
         case 'moc': { const n = daysUntil(d.signing_date, today); return n === null ? 99999 : -n; }
@@ -353,7 +353,7 @@ function Row({ r, today, onOpen, onMemo, drag }: {
         <div className="nowrap"><StageBadge stage={d.stage} /> <TypeBadge t={d.deal_type} /></div>
         <div className="sub2">{d.lead_source || 'No source'}</div>
       </td>
-      <td className="price">{money(d.contract_price)}</td>
+      <td className="price" title={d.contract_price == null && d.asking_price != null ? 'Asking price' : undefined}>{money(d.contract_price ?? d.asking_price)}</td>
       <td className="nowrap">
         <div><b className="num">{d.closing_date ? usDate(d.closing_date) : 'No date'}</b> {dtcPill(d, today)}</div>
         <div className="sub2">
@@ -397,7 +397,7 @@ function Card({ r, today, onOpen }: { r: DealRow; today: Date; onOpen: (id: stri
   return (
     <div className="card" style={{ ['--c' as string]: st?.color || '#999' }} onClick={() => onOpen(r.id)}>
       <b>{d.address || '—'}<PayoffIcon dealId={r.id} /><HeirChip d={d} /></b>
-      <div className="row"><StageBadge stage={d.stage} /><TypeBadge t={d.deal_type} /><span className="price">{money(d.contract_price)}</span>{dtcPill(d, today)}</div>
+      <div className="row"><StageBadge stage={d.stage} /><TypeBadge t={d.deal_type} /><span className="price">{money(d.contract_price ?? d.asking_price)}</span>{dtcPill(d, today)}</div>
       <div className="small">{d.seller_name || '—'} {d.phone && <a href={`tel:${d.phone}`} onClick={e => e.stopPropagation()}>{d.phone}</a>}</div>
       <div className="small next"><NextTaskCell d={d} today={today} /></div>
     </div>

@@ -31,6 +31,6 @@ export async function currentProfile() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
-  const { data } = await supabase.from('profiles').select('id, full_name, role, active').eq('id', user.id).single();
+  const { data } = await supabase.from('profiles').select('id, full_name, role, active, dispo').eq('id', user.id).single();
   return data ? { ...data, email: user.email ?? '' } : null;
 }
